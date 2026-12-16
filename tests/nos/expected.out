@@ -256,4 +256,7 @@ foreach string => EXC evt.ex.fr.type;type.ref.frame
 Throw bad name => EXC evt.ex.fr;type.ref.frame 
 Throw msg type.ref => "hi"
 Throw msg comma => EXC evt.ex.fr.type;type.ref.frame 
+path index => 20
+path index past end => nil
+NSOF shared object => true
 PROBE-DONE

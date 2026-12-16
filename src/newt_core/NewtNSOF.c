@@ -12,6 +12,7 @@
 
 /* ヘッダファイル */
 #include <string.h>
+#include <stdlib.h>
 
 #include "NewtNSOF.h"
 #include "NewtErrs.h"
@@ -38,13 +39,17 @@ typedef struct {
     uint32_t	offset;			///< 作業中の位置
     newtRefVar	precedents;		///< 出現済みオブジェクトのリスト
     newtErr		lastErr;		///< 最後のエラーコード
+    // the writer finds a precedent by a hash of the objects written
+    // (it searched the list, so writing n objects took n * n steps).
+    newtRef *	hkeys;
+    int32_t *	hvals;
+    uint32_t	hcap, hcount;
 } nsof_stream_t;
 
 
 /* 関数プロトタイプ */
 static bool			NewtRefIsByte(newtRefArg r);
 static bool			NewtRefIsSmallRect(newtRefArg r);
-static int32_t		NewtArraySearch(newtRefArg array, newtRefArg r);
 
 static newtErr		NSOFWriteByte(nsof_stream_t * nsof, uint8_t value);
 static newtErr		NSOFWriteXlong(nsof_stream_t * nsof, int32_t value);
@@ -125,32 +130,47 @@ bool NewtRefIsSmallRect(newtRefArg r)
 }
 
 
-/*------------------------------------------------------------------------*/
-/** 配列からオブジェクトを探す
- *
- * @param array		[in] 配列
- * @param r			[in] フレームオブジェクト
- *
- * @retval			0以上	見つかった位置
- * @retval			-1		見つからなかった
- */
-
-int32_t NewtArraySearch(newtRefArg array, newtRefArg r)
+// the precedents' hash (see nsof_stream_t).
+static size_t NSOFHash(newtRef r, uint32_t cap)
 {
-    newtRef *	slots;
-    uint32_t	len;
-    uint32_t	i;
-    
-    len = NewtArrayLength(array);
-    slots = NewtRefToSlots(array);
-    
-    for (i = 0; i < len; i++)
-    {
-        if (slots[i] == r)
-            return i;
-    }
-    
+    return (size_t)(((uint64_t)r >> 3) * 0x9E3779B97F4A7C15ull) & (cap - 1);
+}
+
+static int32_t NSOFPrecedentFind(nsof_stream_t * nsof, newtRefArg r)
+{
+    if (nsof->hcap == 0) return -1;
+    for (size_t h = NSOFHash(r, nsof->hcap); nsof->hkeys[h] != 0; h = (h + 1) & (nsof->hcap - 1))
+        if (nsof->hkeys[h] == r) return nsof->hvals[h];
     return -1;
+}
+
+static void NSOFPrecedentAdd(nsof_stream_t * nsof, newtRefArg r, int32_t index)
+{
+    if ((nsof->hcount + 1) * 2 > nsof->hcap)
+    {
+        uint32_t cap = nsof->hcap ? nsof->hcap * 2 : 1024;
+        newtRef * keys = calloc(cap, sizeof(newtRef));
+        int32_t * vals = calloc(cap, sizeof(int32_t));
+        if (!keys || !vals) { free(keys); free(vals); return; }
+        for (uint32_t i = 0; i < nsof->hcap; i++)
+            if (nsof->hkeys[i] != 0)
+            {
+                size_t h = NSOFHash(nsof->hkeys[i], cap);
+                while (keys[h] != 0) h = (h + 1) & (cap - 1);
+                keys[h] = nsof->hkeys[i]; vals[h] = nsof->hvals[i];
+            }
+        free(nsof->hkeys); free(nsof->hvals);
+        nsof->hkeys = keys; nsof->hvals = vals; nsof->hcap = cap;
+    }
+    size_t h = NSOFHash(r, nsof->hcap);
+    while (nsof->hkeys[h] != 0) { if (nsof->hkeys[h] == r) return; h = (h + 1) & (nsof->hcap - 1); }
+    nsof->hkeys[h] = r; nsof->hvals[h] = index; nsof->hcount++;
+}
+
+static void NSOFPrecedentsClear(nsof_stream_t * nsof)
+{
+    free(nsof->hkeys); free(nsof->hvals);
+    nsof->hkeys = NULL; nsof->hvals = NULL; nsof->hcap = nsof->hcount = 0;
 }
 
 
@@ -656,13 +676,14 @@ newtErr NewtWriteNSOF(nsof_stream_t * nsof, newtRefArg r)
     {
         int32_t	foundPrecedent;
         
-        foundPrecedent = NewtArraySearch(nsof->precedents, r);
+        foundPrecedent = NSOFPrecedentFind(nsof, r);
         
         if (foundPrecedent < 0)
         {
             uint16_t	objtype;
             
             NcAddArraySlot(nsof->precedents, r);
+            NSOFPrecedentAdd(nsof, r, (int32_t)NewtArrayLength(nsof->precedents) - 1);
             objtype = NewtGetRefType(r, true);
             
             switch (objtype)
@@ -738,6 +759,7 @@ newtRef NsMakeNSOF(newtRefArg rcvr, newtRefArg r, newtRefArg ver)
         if (NewtRefIsNotNIL(result))
         {	// 実際の書込み
             NewtSetLength(nsof.precedents, 0);
+            NSOFPrecedentsClear(&nsof);
             nsof.data = NewtRefToBinary(result);
             nsof.len = nsof.offset;
             nsof.offset = 0;
@@ -751,6 +773,7 @@ newtRef NsMakeNSOF(newtRefArg rcvr, newtRefArg r, newtRefArg ver)
         result = NewtThrow(nsof.lastErr, r);
     }
     
+    NSOFPrecedentsClear(&nsof);
     return result;
 }
 

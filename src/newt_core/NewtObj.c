@@ -3664,7 +3664,16 @@ bool NewtHasSlot(newtRefArg frame, newtRefArg slot)
 newtRef NewtSlotsGetPath(newtRefArg r, newtRefArg p)
 {
     if (NewtRefIsArray(r)) {
-        return NewtGetArraySlot(r, p);
+        // an integer part of a path indexes the array (x.(p) with p a
+        // path of 'kids, 1 reads x.kids[1]); the index was the reference
+        // itself (four times the integer), so it read past the end as nil.
+        // An index out of range reads as nil, as on Newton OS.
+        if (! NewtRefIsInteger(p))
+            return kNewtRefUnbind;
+        int32_t i = NewtRefToInteger(p);
+        if (i < 0 || (uint32_t)i >= NewtArrayLength(r))
+            return kNewtRefUnbind;
+        return NewtGetArraySlot(r, (uint32_t)i);
     } else {
         // A path (frame.slot, frame.slot exists) follows _proto only, as in
         // NewtonScript; _parent inheritance is for variables and sends.

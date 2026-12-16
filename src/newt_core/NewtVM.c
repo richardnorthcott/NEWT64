@@ -3343,6 +3343,20 @@ void is_get_path(int16_t b)
                     break;
                 }
 
+                // an integer part on a frame fails the path (-48204) and a
+                // symbol part on an array is -48400, as on Newton OS.
+                if (b != 0 && NewtRefIsInteger(part) && NewtRefIsFrame(r))
+                {
+                    NewtThrow(kNErrPathFailed, r);
+                    r = kNewtRefNIL;
+                    break;
+                }
+                if (b != 0 && NewtRefIsSymbol(part) && NewtRefIsArray(r))
+                {
+                    NewtThrow(kNErrNotAFrame, r);
+                    r = kNewtRefNIL;
+                    break;
+                }
                 r = NcGetPath(r, part);
             }
             if (r == kNewtRefUnbind)

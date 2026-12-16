@@ -278,6 +278,9 @@ local cases := [
  "Throw bad name", func() Throw('foo, 1),
  "Throw msg type.ref", func() GetSlot(try Throw('|evt.ex.msg;type.ref.frame|, "hi") onexception |evt.ex.msg| do CurrentException(), 'message),
  "Throw msg comma", func() Throw('|evt.ex.msg,invalid.dataClass|, 7),
+ "path index", func() begin local x := {kids: [10, 20]}; local p := [pathExpr: 'kids, 1]; x.(p) end,
+ "path index past end", func() begin local x := {kids: [10, 20]}; local p := [pathExpr: 'kids, 5]; x.(p) end,
+ "NSOF shared object", func() begin local a := [1]; local o := ReadNSOF(MakeNSOF([a, a, "s"], 2)); o[0] = o[1] end,
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;
