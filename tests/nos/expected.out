@@ -268,4 +268,7 @@ path from nil value => 'slides
 clone keeps slots apart => [nil, true, 1]
 clone remove apart => [1, 2, 1]
 foreach remove all own => 0
+div by zero => EXC evt.ex.div0 -50000
+mod by zero => EXC evt.ex.div0 -50000
+LSearch str= => 1
 PROBE-DONE

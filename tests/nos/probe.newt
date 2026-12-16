@@ -290,6 +290,9 @@ local cases := [
  "clone keeps slots apart", func() begin local a := {x: 1}; local b := Clone(a); b.y := 2; [HasSlot(a, 'y), HasSlot(b, 'y), Length(a)] end,
  "clone remove apart", func() begin local a := {x: 1, y: 2}; local b := Clone(a); RemoveSlot(b, 'x); [a.x, Length(a), Length(b)] end,
  "foreach remove all own", func() begin local f := {}; f.a := 1; f.b := 2; f.c := 3; f.d := 4; foreach k, v in f do RemoveSlot(f, k); Length(f) end,
+ "div by zero", func() begin local z := 0; 7 div z end,
+ "mod by zero", func() begin local z := 0; 7 mod z end,
+ "LSearch str=", func() LSearch(["a", "B"], "b", 0, '|str=|, nil),
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;

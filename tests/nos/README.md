@@ -27,8 +27,9 @@ once, the first time the VM starts.
 
 ## Testing
 
-`probe.newt` calls the functions 227 ways and prints `label => value`.
-`expected.out` holds the expected answers.
+`probe.newt` calls the functions 273 ways and prints `label => value`.
+`expected.out` holds the expected answers. Some cases check the interpreter
+itself: paths, foreach, closures, exceptions, literals and NSOF.
 
     newt64 tests/nos/probe.newt > out.txt
     python3 tests/nos/compare.py out.txt
@@ -39,21 +40,27 @@ once, the first time the VM starts.
   - `Floor` and `Ceiling` return integers. A result outside 30 bits stays a
     real, as Newton integers are 30 bits.
   - `Round` and `Trunc` return reals.
-  - `Max` and `Min` return one of their arguments unchanged.
-  - `StringToNumber` always returns a real. It accepts `" 12 "`, `"-7"`,
-    `".5"` and `"1,000"`, and rejects `"+3"`, `"1e3"` and `"12abc"`.
+  - `Max` and `Min` return one of their arguments unchanged. They take two
+    numbers or two strings; anything else throws error -48210.
+  - `StringToNumber` always returns a real. It accepts `" 12"`, `"-7"`,
+    `".5"`, `"1,000"`, `"$ 4"` and `"(4)"` (-4), and stops at a space, `%`
+    or the closing `)`, so `"4 x"` is 4. It rejects `"+3"`, `"1e3"`,
+    `"4,3"` and `"12abc"`.
   - `NumberStr` groups thousands and gives 15 significant digits.
 - **Strings:**
   - `StrCompare` and the `'|str<|` test ignore case and accents.
   - `Upcase`, `Downcase`, `Capitalize`, `CapitalizeWords`, `TrimString`,
-    `StrMunger` and `StripDiacriticals` change their argument in place;
-    `SubstituteChars` returns a copy.
+    `StrMunger`, `StrReverse` and `StripDiacriticals` change their argument
+    in place; `SubstituteChars` returns a copy. `Upcase` and `Downcase` also
+    take a character and return it in the other case.
 - **Arrays and sets:**
   - `ArrayRemoveCount` returns nil.
   - `SetDifference` returns a copy without the first occurrence of each item.
   - `SetOverlaps` returns the index in its first argument.
   - `Map` calls its function for each slot and returns nil.
-  - `LSearch` matches on equality only.
+  - `LSearch` takes the same tests as `Sort`, and `'|str=|`; a test
+    function is called with the item and the key, and matches when it
+    returns 0 or another true value.
   - Without a test, `ArrayPos` compares with `=`, so two equal strings are
     different items.
   - `Sort` is stable and sorts in place. Its tests are `'|<|`, `'|>|`,
@@ -78,7 +85,8 @@ once, the first time the VM starts.
   `error` slot. The binary functions (the Extract and Stuff functions,
   BinaryMunger) throw as Newton OS does: ExtractLong of a value outside 30
   bits is `evt.ex.fr` with error -48207, and a bad argument or range
-  -48210.
+  -48210. `Max` and `Min` throw the same way, and an integer `div` or
+  `mod` by zero throws `evt.ex.div0` with error -50000.
 - **Date and TotalMinutes** use the Gregorian calendar and take no account
   of time zones.
 - **Not included:** functions that need a host, such as deferred and delayed
