@@ -259,4 +259,10 @@ Throw msg comma => EXC evt.ex.fr.type;type.ref.frame
 path index => 20
 path index past end => nil
 NSOF shared object => true
+HasSlot(nil) => EXC evt.ex.fr;type.ref.frame 
+GetGlobalFn missing => nil
+GetGlobalVar missing => nil
+Upcase(char) => $A
+Downcase(char) => $q
+path from nil value => 'slides
 PROBE-DONE

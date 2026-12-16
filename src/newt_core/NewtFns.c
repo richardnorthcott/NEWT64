@@ -437,7 +437,10 @@ newtRef NsSetLength(newtRefArg rcvr, newtRefArg r, newtRefArg len)
 newtRef NsHasSlot(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
 {
     // As on Newton OS, a non-frame is an error (a string or array was read
-    // as a frame).
+    // as a frame), and nil or another immediate fails as a path through one
+    // does (-48200).
+    if (! NewtRefIsPointer(frame) && ! NewtRefIsMagicPointer(frame))
+        return NewtThrow(kNErrObjectPointerOfNonPtr, frame);
     if (! NewtRefIsFrame(frame))
         return NewtThrow(kNErrNotAFrame, frame);
 

@@ -3386,8 +3386,10 @@ void is_get_path(int16_t b)
     }
     else
     {
+        // a path from nil fails (-48204) with the path as its value
+        // (x.slides: 'slides; x.a.b: the path expression), as on Newton OS.
         if (b != 0)
-            NewtThrow0(kNErrPathFailed);
+            NewtThrow(kNErrPathFailed, a2);
     }
 
     stk_push(r);

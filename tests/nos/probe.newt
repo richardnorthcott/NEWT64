@@ -281,6 +281,12 @@ local cases := [
  "path index", func() begin local x := {kids: [10, 20]}; local p := [pathExpr: 'kids, 1]; x.(p) end,
  "path index past end", func() begin local x := {kids: [10, 20]}; local p := [pathExpr: 'kids, 5]; x.(p) end,
  "NSOF shared object", func() begin local a := [1]; local o := ReadNSOF(MakeNSOF([a, a, "s"], 2)); o[0] = o[1] end,
+ "HasSlot(nil)", func() HasSlot(nil, 'a),
+ "GetGlobalFn missing", func() GetGlobalFn('noSuchFunctionHere),
+ "GetGlobalVar missing", func() GetGlobalVar('noSuchVariableHere),
+ "Upcase(char)", func() Upcase($a),
+ "Downcase(char)", func() Downcase($Q),
+ "path from nil value", func() begin local x := nil; try x.slides onexception |evt.ex| do CurrentException().data.value end,
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;
