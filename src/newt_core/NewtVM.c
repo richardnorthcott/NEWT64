@@ -11,6 +11,7 @@
 
 
 /* ヘッダファイル */
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdarg.h>
 
@@ -502,6 +503,63 @@ newtRef NVMMakeExceptionFrame(newtRefArg name, newtRefArg data)
  * @return		なし
  */
 
+/*------------------------------------------------------------------------*/
+/* Deep recursion. Newton OS stops a function recursing more than about
+ * 4,090 calls deep with evt.ex.abt.bus, which a script can catch. NEWT's own
+ * stacks grew without limit, and every call made from C (Apply, Perform, a
+ * callback) also nests on the C stack, which overflowed and crashed (about
+ * 500 nested Applys on a 512 KB thread; Newton OS does not survive that
+ * either). Calls nested more than kNVMMaxCallDepth deep, and calls from C
+ * that would leave less than a margin of the thread's stack, throw
+ * evt.ex.abt.bus with error -48903.
+ */
+
+#define kNVMMaxCallDepth	4094
+#define kNVMStackMargin		(128 * 1024)
+
+static char *	vm_stack_floor;	// nested calls from C stop above this address
+
+static void NVMStackStart(void)
+{
+    char	here;
+
+#if defined(__APPLE__)
+    pthread_t	self = pthread_self();
+    char *		top = (char *)pthread_get_stackaddr_np(self);
+    size_t		size = pthread_get_stacksize_np(self);
+    size_t		margin = size / 4 < kNVMStackMargin ? size / 4 : kNVMStackMargin;
+
+    vm_stack_floor = top - size + margin;
+    if (vm_stack_floor > &here) vm_stack_floor = NULL;
+#else
+    vm_stack_floor = &here - 256 * 1024;
+#endif
+}
+
+static void NVMThrowCallDepth(void)
+{
+    NcThrow(NSSYM(evt.ex.abt.bus), NewtMakeInteger(kNErrCallDepth));
+}
+
+// Whether a call from C must not start: the native that makes it has already
+// thrown (see NVMThrowData), or the C stack is nearly used up (then this
+// throws evt.ex.abt.bus).
+static bool NVMNoNestedCall(void)
+{
+    char	here;
+
+    if (vm_env.thrown)
+        return true;
+
+    if (vm_stack_floor != NULL && &here < vm_stack_floor)
+    {
+        NVMThrowCallDepth();
+        return true;
+    }
+
+    return false;
+}
+
 void NVMThrowData(newtRefArg name, newtRefArg data)
 {
     vm_excp_t *	excp;
@@ -511,6 +569,15 @@ void NVMThrowData(newtRefArg name, newtRefArg data)
     // throws; it is marked (below) rather than popped here, because the
     // handler may have pushed handlers of its own (a try in a function it
     // calls) that must still catch.
+
+    // A native that threw goes on running C code, and may throw again
+    // (a check that failed because of the first error). On Newton OS a throw
+    // leaves the native at once, so only the first one counts; the second
+    // found the try already handling and escaped every handler (-48222).
+    if (vm_env.thrown)
+        return;
+
+    vm_env.thrown = true;
     CURREXCP = data;
 
     // Only this environment's handlers. A handler below excpbase belongs
@@ -536,6 +603,7 @@ void NVMThrowData(newtRefArg name, newtRefArg data)
                 vm_excp_t * h = &EXCPSTACK[j - 1];
                 if (h->callsp != excp->callsp || h->excppc != excp->excppc) break;
                 h->handling = 1;
+                h->excp = data;
             }
             reg_rewind(excp->callsp);
             PC = excp->pc;
@@ -931,6 +999,7 @@ bool excp_push(newtRefArg sym, newtRefArg pc)
     excp->pc = (uint32_t)NewtRefToInteger(pc);
     excp->sp = SP;
     excp->handling = 0;
+    excp->excp = kNewtRefUnbind;
 
     EXCPSP++;
 
@@ -1539,7 +1608,7 @@ void NVMCallNativeFn(newtRefArg fn, int16_t numArgs)
     // When the native threw and a handler took over (the call stack
     // moved), the handler's stack is in place; pushing a result would leave a
     // stray value under it.
-    if (CALLSP != callsp)
+    if (CALLSP != callsp || vm_env.thrown)
         return;
 
     stk_push(r);
@@ -1769,7 +1838,7 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
     // When the native threw and a handler took over (the call stack
     // moved), the handler's stack is in place; pushing a result would leave a
     // stray value under it.
-    if (CALLSP != callsp)
+    if (CALLSP != callsp || vm_env.thrown)
         return;
 
     stk_push(r);
@@ -2162,8 +2231,22 @@ void si_iterdone(void)
 
 void si_pop_handlers(void)
 {
+    uint32_t	i;
+
     excp_pop_handlers();
     CURREXCP = kNewtRefUnbind;
+
+    // A try that ends inside an exception handler (a try in a handler,
+    // or in a function the handler calls) leaves the outer handler's
+    // exception current, as Newton OS does; it was cleared.
+    for (i = EXCPSP; 0 < i; i--)
+    {
+        if (EXCPSTACK[i - 1].handling)
+        {
+            CURREXCP = EXCPSTACK[i - 1].excp;
+            break;
+        }
+    }
 }
 
 
@@ -3043,7 +3126,13 @@ void is_get_path(int16_t b)
     a2 = stk_pop();
     a1 = stk_pop();
 
-    if (NewtRefIsNotNIL(a1))
+    // A path into an integer or character is -48200 and into a string
+    // or other binary -48400, as on Newton OS (they read as nil).
+    if (b != 0 && NewtRefIsNotNIL(a1) && ! NewtRefIsPointer(a1) && ! NewtRefIsMagicPointer(a1))
+        NewtThrow(kNErrObjectPointerOfNonPtr, a1);
+    else if (b != 0 && NewtRefIsBinary(a1))
+        NewtThrow(kNErrNotAFrame, a1);
+    else if (NewtRefIsNotNIL(a1))
     {
         r = NcGetPath(a1, a2);
         // A missing slot reads as nil, as on Newton OS (it was unbound, so
@@ -3080,10 +3169,14 @@ void is_set_path(int16_t b)
     a2 = stk_pop();
     a1 = stk_pop();
 
-    if (NewtRefIsNotNIL(a1))
+    // Assigning a slot of nil (or of an integer or character) is
+    // -48200, as on Newton OS; nil was passed over silently.
+    if (NewtRefIsNIL(a1) || (! NewtRefIsPointer(a1) && ! NewtRefIsMagicPointer(a1)))
+        NewtThrow(kNErrObjectPointerOfNonPtr, a1);
+    else
         r = NcSetPath(a1, a2, a3);
 
-    if (b == 1)
+    if (b == 1 && ! vm_env.thrown)
         stk_push(r);
 }
 
@@ -3545,8 +3638,20 @@ void vm_env_pop(void)
     {
         bool		escaping = vm_env.escaping;
         newtRefVar	excp = CURREXCP;
+        // Every environment works on the same three stacks. A nested call
+        // that grew one (deep recursion through Apply or a callback) moved it,
+        // and the caller's saved descriptor still pointed at the freed block.
+        newtStack	stack = vm_env.stack;
+        newtStack	callstack = vm_env.callstack;
+        newtStack	excpstack = vm_env.excpstack;
 
         vm_env = *next;
+        vm_env.stack.stackp = stack.stackp;
+        vm_env.stack.nums = stack.nums;
+        vm_env.callstack.stackp = callstack.stackp;
+        vm_env.callstack.nums = callstack.nums;
+        vm_env.excpstack.stackp = excpstack.stackp;
+        vm_env.excpstack.nums = excpstack.nums;
 
         // An exception no handler here caught goes on in the caller's
         // environment, as if the native that ran this code had thrown it.
@@ -3934,6 +4039,16 @@ void NVMLoop(uint32_t callsp)
 
         PC += oplen;
 
+        // A new instruction; see NVMThrowData.
+        vm_env.thrown = false;
+
+        // Calls nested too deeply; the instruction is not run.
+        if (CALLSP > kNVMMaxCallDepth)
+        {
+            NVMThrowCallDepth();
+            continue;
+        }
+
         if (a < kNBCInstructionsLen)
             (is_instructions[a])(b);
 
@@ -3965,8 +4080,11 @@ void NVMFnCall(newtRefArg fn, int16_t numArgs)
     // caller's locals and receiver (dynamic scoping) broke every callback
     // called from another function, such as by Apply in a registry. Only a
     // function that has no scope yet (compiled at top level) gets one here.
+    // A native function has no scope at all: cloning it and setting slots of
+    // its (nil) argFrame threw "object read-only", so Apply and call ... with
+    // failed on every native function.
     newtRefVar af = NewtRefIsFrame(fn) ? NcGetSlot(fn, NSSYM0(argFrame)) : kNewtRefUnbind;
-    if (! NewtRefIsFrame(af) || NewtRefIsNIL(NcGetSlot(af, NSSYM0(_nextArgFrame))))
+    if (NewtRefIsCodeBlock(fn) && (! NewtRefIsFrame(af) || NewtRefIsNIL(NcGetSlot(af, NSSYM0(_nextArgFrame)))))
         si_set_lex_scope();
 
     is_invoke(numArgs);
@@ -3988,15 +4106,23 @@ newtRef NVMCall(newtRefArg fn, int16_t numArgs, newtErr * errP)
     newtRefVar	result = kNewtRefUnbind;
     newtErr		err = kNErrNone;
 
-    if (NewtRefIsNotNIL(fn))
+    // A native that has thrown is over; on Newton OS the throw left it
+    // before it could call anything else.
+    if (NewtRefIsNotNIL(fn) && ! NVMNoNestedCall())
     {
         vm_env_t	saveVM;
 
         // save the VM
         vm_env_push(&saveVM);
 
+        uint32_t	callsp = CALLSP;
+
         NVMFnCall(fn, numArgs);
-        NVMLoop(CALLSP - 1);
+        // A native function ran in NVMFnCall and pushed no frame; the
+        // loop would have gone on with the caller's own code (a script that
+        // called a native from C ran the rest of itself twice).
+        if (CALLSP > callsp)
+            NVMLoop(callsp);
         result = stk_top();
 
         // restore the VM
@@ -4035,6 +4161,10 @@ newtRef NVMInterpret(newtRefArg fn, newtErr * errP)
     {
         if (NEWT_TRACE)
             NewtFprintf(stderr, "*** trace ***\n");
+
+        // A new top-level call from the host.
+        vm_env.thrown = false;
+        NVMStackStart();
 
         NVMInit();
         NewtGC();
@@ -4189,6 +4319,9 @@ NVMMessageSendWithArgArray(
     int16_t		nbArgs;
     int			indexArgs;
 
+    if (NVMNoNestedCall())		// See NVMCall
+        return kNewtRefUnbind;
+
     /* save the VM */
     vm_env_push(&saveVM);
 
@@ -4200,8 +4333,11 @@ NVMMessageSendWithArgArray(
     }
 
     /* Send the message */
+    uint32_t	callsp = CALLSP;
+
     NVMMessageSend(inImpl, inRcvr, inFunction, nbArgs);
-    NVMLoop(CALLSP - 1);
+    if (CALLSP > callsp)	// See NVMCall
+        NVMLoop(callsp);
     result = stk_top();
 
     /* restore the VM */
@@ -4226,6 +4362,9 @@ newtRef NVMFuncCallWithValist(newtRefArg fn, int argc, va_list ap)
     vm_env_t	saveVM;
     newtRefVar	result;
 
+    if (NVMNoNestedCall())		// See NVMCall
+        return kNewtRefUnbind;
+
     // save the VM
     vm_env_push(&saveVM);
 
@@ -4233,8 +4372,11 @@ newtRef NVMFuncCallWithValist(newtRefArg fn, int argc, va_list ap)
     stk_push_varg(argc, ap);
 
     // Call function
+    uint32_t	callsp = CALLSP;
+
     NVMFuncCall(fn, argc);
-    NVMLoop(CALLSP - 1);
+    if (CALLSP > callsp)	// See NVMCall
+        NVMLoop(callsp);
     result = stk_top();
 
     // restore the VM
@@ -4261,6 +4403,9 @@ newtRef NVMMessageSendWithValist(newtRefArg impl, newtRefArg receiver, newtRefAr
     newtRefVar	result;
     vm_env_t	saveVM;
 
+    if (NVMNoNestedCall())		// See NVMCall
+        return kNewtRefUnbind;
+
     // save the VM
     vm_env_push(&saveVM);
 
@@ -4268,8 +4413,11 @@ newtRef NVMMessageSendWithValist(newtRefArg impl, newtRefArg receiver, newtRefAr
     stk_push_varg(argc, ap);
 
     // Send the message
+    uint32_t	callsp = CALLSP;
+
     NVMMessageSend(impl, receiver, fn, argc);
-    NVMLoop(CALLSP - 1);
+    if (CALLSP > callsp)	// See NVMCall
+        NVMLoop(callsp);
     result = stk_top();
 
     /* restore the VM */

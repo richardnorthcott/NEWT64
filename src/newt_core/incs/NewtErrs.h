@@ -119,6 +119,7 @@
 // インタプリタエラー（独自定義）
 #define kNErrInvalidFunc				(kNErrInterpreterBase - 100)	///< 関数が不正
 #define kNErrInvalidInstruction			(kNErrInterpreterBase - 101)	///< バイトコードのインストラクションが不正
+#define kNErrCallDepth					(kNErrInterpreterBase - 103)	///< calls nested too deeply (NewtVM.c)
 
 // ファイルエラー（独自定義）
 #define kNErrFileNotFound				(kNErrFileBase - 0)				///< ファイルが存在しない

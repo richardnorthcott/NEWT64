@@ -101,6 +101,7 @@ typedef struct {
     uint32_t	pc;			///< プログラムカウンタ
     uint32_t	sp;			///< Operand stack depth at the try
     uint32_t	handling;	///< The try is running one of its handlers
+    newtRefVar	excp;		///< The exception that handler is handling
 } vm_excp_t;
 
 
@@ -121,7 +122,8 @@ typedef struct vm_env_t {
     // 例外
     newtRefVar	currexcp;		///< 現在の例外
     uint32_t	excpbase;		///< Handlers below this index belong to the calling environment
-    bool		escaping;		///< Currexcp found no handler here and goes to the caller
+    bool		escaping;		///< The current exception found no handler here and goes to the caller
+    bool		thrown;			///< The running instruction (a native) has already thrown
     
     // VM 管理
     uint16_t	level;			///< VM呼出しレベル

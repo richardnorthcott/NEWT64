@@ -2393,6 +2393,9 @@ const char * NewtErrorMessage(int32_t err) {
         case kNErrInvalidInstruction:
             result = "kNErrInvalidInstruction";
             break;
+        case kNErrCallDepth:
+            result = "kNErrCallDepth";
+            break;
         case kNErrFileNotFound:
             result = "kNErrFileNotFound";
             break;

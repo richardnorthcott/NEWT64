@@ -447,8 +447,11 @@ void NewtGCStackMark(vm_env_t * env, bool mark)
     vm_reg_t *	callstack;
     uint32_t	i;
     
+    // Every environment shares the stacks; a saved environment's own
+    // pointers go stale when a nested call grows them, so the current ones
+    // are used.
     // スタック
-    stack = (newtRef *)env->stack.stackp;
+    stack = (newtRef *)vm_env.stack.stackp;
     
     for (i = 0; i < env->reg.sp; i++)
     {
@@ -456,7 +459,7 @@ void NewtGCStackMark(vm_env_t * env, bool mark)
     }
     
     // 関数呼出しスタック
-    callstack = (vm_reg_t *)env->callstack.stackp;
+    callstack = (vm_reg_t *)vm_env.callstack.stackp;
     
     for (i = 0; i < env->callstack.sp; i++)
     {
@@ -465,6 +468,17 @@ void NewtGCStackMark(vm_env_t * env, bool mark)
     
     // 例外ハンドラ・スタック
     NewtGCRefMark(env->currexcp, mark);
+
+    // The exceptions that running handlers are handling.
+    {
+        vm_excp_t *	excpstack = (vm_excp_t *)vm_env.excpstack.stackp;
+
+        for (i = 0; i < env->excpstack.sp; i++)
+        {
+            if (excpstack[i].handling)
+                NewtGCRefMark(excpstack[i].excp, mark);
+        }
+    }
     
     /*
      {

@@ -55,6 +55,11 @@ newtRef NcProtoLookupFrame(newtRefArg start, newtRefArg name)
         if (NewtRefIsMagicPointer(current))
             return kNewtRefUnbind;
         
+        // Only frames have slots; a string or other binary was read as
+        // a frame map ("abc".foo crashed).
+        if (! NewtRefIsFrame(current))
+            return kNewtRefUnbind;
+        
         if (NewtHasSlot(current, name))
             return current;
         
@@ -336,6 +341,11 @@ newtRef NsSetLength(newtRefArg rcvr, newtRefArg r, newtRefArg len)
 {
     int64_t	n;
     
+    // Nil or another immediate is -48200, as on Newton OS (it was
+    // "read-only").
+    if (! NewtRefIsPointer(r))
+        return NewtThrow(kNErrObjectPointerOfNonPtr, r);
+
     if (NewtRefIsReadonly(r))
         return NewtThrow(kNErrObjectReadOnly, r);
     
