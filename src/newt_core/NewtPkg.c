@@ -51,7 +51,7 @@ typedef struct {
 
 /// relocation data
 typedef struct {
-    uint16_t        size;
+    uint32_t        size;
     uint8_t*        data;
 } pkg_relocation_t;
 
