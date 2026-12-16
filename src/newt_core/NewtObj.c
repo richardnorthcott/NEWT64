@@ -3421,6 +3421,11 @@ newtRef NewtFrameMap(newtRefArg r)
 {
     newtObjRef	obj;
     
+    // Nil, integers and other immediates have no map; treating them as
+    // pointers crashed HasSlot(nil, 'x) and every caller like it.
+    if (! NewtRefIsPointer(r))
+        return kNewtRefNIL;
+    
     obj = NewtRefToPointer(r);
     
     if (obj != NULL)
