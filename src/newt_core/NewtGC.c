@@ -397,10 +397,20 @@ void NewtPoolSweep(newtPool pool, bool mark)
             NewtPoolSnap("GC", pool, usesize);
     }
     
-    if (pool->maxspace < pool->usesize)
+    // The next collection once a quarter as much again as is in use
+    // (at least expandspace) has been allocated. Rounding what is in use up
+    // to expandspace left a few bytes of room when little was garbage, so a
+    // large heap was marked over and over: a collection every few
+    // allocations.
+    if (pool != NULL)
     {
-        pool->maxspace = ((pool->usesize + pool->expandspace - 1) / pool->expandspace)
-        * pool->expandspace;
+        int32_t	room = pool->usesize / 4;
+
+        if (room < pool->expandspace)
+            room = pool->expandspace;
+
+        if (pool->maxspace < pool->usesize + room)
+            pool->maxspace = pool->usesize + room;
     }
 }
 
