@@ -150,6 +150,7 @@ bool        NVMHasVar(newtRefArg name);
 void        NVMThrowData(newtRefArg name, newtRefArg data);
 void        NVMThrow(newtRefArg name, newtRefArg data);
 void        NVMRethrow(void);
+bool        NVMIsMessageException(newtRefArg name);	// its name begins evt.ex.msg
 newtRef     NVMCurrentException(void);
 void        NVMClearException(void);
 

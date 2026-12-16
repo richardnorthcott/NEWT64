@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <strings.h>
 
 #include "NewtErrs.h"
 #include "NewtVM.h"
@@ -483,14 +484,26 @@ newtRef NVMMakeExceptionFrame(newtRefArg name, newtRefArg data)
     r = NcMakeFrame();
     NcSetSlot(r, NSSYM0(name), name);
 
-    if (NewtHasSubclass(name, NSSYM0(type.ref)))
-        NcSetSlot(r, NSSYM0(data), data);
-    else if (NewtHasSubclass(name, NSSYM0(evt.ex.msg)))
+    // a name that begins evt.ex.msg has a message, even with type.ref
+    // after it, as on Newton OS
+    if (NVMIsMessageException(name))
         NcSetSlot(r, NSSYM0(message), data);
+    else if (NewtHasSubclass(name, NSSYM0(type.ref)))
+        NcSetSlot(r, NSSYM0(data), data);
     else
         NcSetSlot(r, NSSYM0(error), data);
 
     return r;
+}
+
+
+/// whether an exception's name begins evt.ex.msg (as Newton OS checks
+/// it: evt.ex.msgx and evt.ex.msg,invalid.dataClass do too).
+bool NVMIsMessageException(newtRefArg name)
+{
+    if (! NewtRefIsSymbol(name)) return false;
+    const char * s = NewtSymbolGetName(name);
+    return s && strncasecmp(s, "evt.ex.msg", 10) == 0;
 }
 
 

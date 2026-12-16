@@ -223,16 +223,21 @@ newtRef NsThrow(newtRefArg rcvr, newtRefArg name, newtRefArg data)
     if (! NewtRefIsSymbol(name))
         return NewtThrow(kNErrNotASymbol, name);
 
-    // Throw checks its data as Newton OS does: any value for a
-    // type.ref exception, a string for evt.ex.msg, otherwise an error number.
-    if (! NewtHasSubclass(name, NSSYM0(type.ref)))
+    // Throw checks its name and data as Newton OS does: a name outside
+    // evt.ex fails with -48222; a name that begins evt.ex.msg takes a string
+    // (its message), a type.ref exception any value, any other an error
+    // number.
+    if (! NewtHasSubclass(name, NSSYM(evt.ex)))
+        return NewtThrow(kNErrBadExceptionName, name);
+
+    if (NVMIsMessageException(name))
     {
-        if (NewtHasSubclass(name, NSSYM0(evt.ex.msg)))
-        {
-            if (! NewtRefIsString(data))
-                return NewtThrow(kNErrNotAString, data);
-        }
-        else if (! NewtRefIsInteger(data))
+        if (! NewtRefIsString(data))
+            return NewtThrow(kNErrNotAString, data);
+    }
+    else if (! NewtHasSubclass(name, NSSYM0(type.ref)))
+    {
+        if (! NewtRefIsInteger(data))
             return NewtThrow(kNErrNotAnInteger, data);
     }
 

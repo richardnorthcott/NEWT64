@@ -4419,7 +4419,9 @@ bool NewtStrIsSubclass(char * sub, uint32_t sublen, char * supr, uint32_t suprle
     if (sublen < suprlen)
         return false;
     
-    if (sub[suprlen] != '.')
+    // a comma ends a part of the name too (evt.ex.msg,invalid.dataClass
+    // is an evt.ex.msg on Newton OS)
+    if (sub[suprlen] != '.' && sub[suprlen] != ',')
         return false;
     
     return NewtStrNBeginsWith(sub, sublen, supr, suprlen);
