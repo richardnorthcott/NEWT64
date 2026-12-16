@@ -26,7 +26,8 @@
 #include <time.h>
 
 #undef DEBUG_PKG_DIS
-#define DEBUG_PKG
+// Off: it printed every unknown class to stdout while reading.
+// #define DEBUG_PKG
 #ifdef DEBUG_PKG
 #	include "NewtPrint.h"
 #endif
@@ -766,7 +767,7 @@ newtRef PkgReadRef(pkg_stream_t *pkg, uint32_t p_obj)
     
     switch (ref&3) {
         case 0: // integer
-            result = NSINT(ref>>2);
+            result = NSINT(((int32_t)ref) >> 2);   // signed: -60501 read as 1073681323
             break;
         case 1: // pointer
             result = PkgReadObject(pkg, ref&~3);
