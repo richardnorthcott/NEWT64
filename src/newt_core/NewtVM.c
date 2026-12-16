@@ -4463,6 +4463,15 @@ newtRef NVMInterpret2(nps_syntax_node_t * stree, uint32_t numStree, newtErr * er
         // runs, collected afterwards (a host evaluates source over and over)
         fn = NBCGenBC0(stree, numStree, true, false);
         NewtSetTransientLiterals(transient);	// Its literals were transient
+        if (NBCTooDeep())	// the source nests too deeply to compile here
+        {
+            NBCCleanup();
+            NPSCleanup();
+            if (errP != NULL)
+                *errP = kNErrCallDepth;
+            NewtGCRootsTrim(depth);
+            return kNewtRefUnbind;
+        }
         NewtGCRoot(fn);
         NBCCleanup();
         NPSCleanup();

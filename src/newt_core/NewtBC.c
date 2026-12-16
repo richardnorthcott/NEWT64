@@ -13,6 +13,9 @@
 /* ヘッダファイル */
 #include <stdio.h>
 #include <stdlib.h>
+#if defined(__APPLE__)
+#include <pthread.h>
+#endif
 
 #include "NewtCore.h"
 #include "NewtBC.h"
@@ -174,6 +177,108 @@ static int16_t			NBCCountNumArgs(nps_syntax_node_t * stree, nps_node_t r);
 static newtRef			NBCGenMakeFrameSlots_sub(nps_syntax_node_t * stree, nps_node_t r);
 static newtRef			NBCGenMakeFrameSlots(nps_syntax_node_t * stree, nps_node_t r);
 static void				NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret);
+
+
+/* Deep source. Code for a list (an array literal, a call's arguments, a
+ * frame's slots) was made by recursing once per item, so an array literal of
+ * some thousands of items overflowed a 512 KB thread stack and the process
+ * crashed. Lists are
+ * now walked in a loop. Code that nests deeper than the thread's stack
+ * allows less a margin is not made: the compile fails with kNErrCallDepth
+ * (NBCTooDeep) instead of overflowing.
+ */
+
+#define kNBCStackMargin		(128 * 1024)
+
+static char *	nbc_stack_floor;	// code generation stops below this address
+static bool		nbc_too_deep;		// it stopped
+
+static void NBCStackStart(void)
+{
+    char	here;
+
+    nbc_too_deep = false;
+#if defined(__APPLE__)
+    {
+        pthread_t	self = pthread_self();
+        char *		top = (char *)pthread_get_stackaddr_np(self);
+        size_t		size = pthread_get_stacksize_np(self);
+        size_t		margin = size / 4 < kNBCStackMargin ? size / 4 : kNBCStackMargin;
+
+        nbc_stack_floor = top - size + margin;
+        if (nbc_stack_floor > &here) nbc_stack_floor = NULL;
+    }
+#else
+    nbc_stack_floor = &here - 256 * 1024;
+#endif
+}
+
+// Whether code generation must stop here (the stack is nearly used up).
+static bool NBCStackLow(void)
+{
+    char	here;
+
+    if (nbc_too_deep)
+        return true;
+
+    if (nbc_stack_floor != NULL && &here < nbc_stack_floor)
+    {
+        nbc_too_deep = true;
+        return true;
+    }
+
+    return false;
+}
+
+// Whether the last compile stopped because the source nests too deeply.
+bool NBCTooDeep(void)
+{
+    return nbc_too_deep;
+}
+
+// The items of a left-recursive comma list (a, b), c ... in source order,
+// all but the first: a list of n items has n - 1 later items. *firstP is
+// the first item. The caller frees the answer.
+static nps_node_t * NBCCommaItems(nps_syntax_node_t * stree, nps_syntax_node_t * node, nps_node_t * firstP, uint32_t * nP)
+{
+    nps_node_t *	items = NULL;
+    uint32_t		n = 0, cap = 0;
+    nps_node_t		r;
+
+    for (;;)
+    {
+        if (n == cap)
+        {
+            nps_node_t *	p;
+
+            cap = cap ? cap * 2 : 64;
+            p = (nps_node_t *)realloc(items, sizeof(nps_node_t) * cap);
+            if (p == NULL) { free(items); *firstP = kNewtRefUnbind; *nP = 0; nbc_too_deep = true; return NULL; }
+            items = p;
+        }
+
+        items[n++] = node->op2;
+        r = node->op1;
+
+        if (! NPSRefIsSyntaxNode(r) || stree[NPSRefToSyntaxNode(r)].code != kNPSCommaList)
+            break;
+
+        node = &stree[NPSRefToSyntaxNode(r)];
+    }
+
+    // items were gathered last first
+    for (uint32_t i = 0; i < n / 2; i++)
+    {
+        nps_node_t	t = items[i];
+
+        items[i] = items[n - 1 - i];
+        items[n - 1 - i] = t;
+    }
+
+    *firstP = r;
+    *nP = n;
+    return items;
+}
 
 
 #if 0
@@ -938,6 +1043,7 @@ newtRef NBCFnDone(nbc_env_t ** envP)
 
 void NBCInit(void)
 {
+    NBCStackStart();
     NBCInitFreqFuncTable();
     newt_bc_env = NBCEnvNew(NULL);
 }
@@ -2328,8 +2434,20 @@ void NBCGenSyntaxCode(nps_syntax_node_t * stree, nps_syntax_node_t * node, bool 
             break;
             
         case kNPSCommaList:
-            NBCGenBC_op(stree, node->op1);
-            NBCGenBC_op(stree, node->op2);
+            // the items in a loop, not one recursion per item
+            {
+                nps_node_t		first;
+                uint32_t		n;
+                nps_node_t *	items = NBCCommaItems(stree, node, &first, &n);
+
+                if (items != NULL)
+                {
+                    NBCGenBC_op(stree, first);
+                    for (uint32_t i = 0; i < n && ! nbc_too_deep; i++)
+                        NBCGenBC_op(stree, items[i]);
+                    free(items);
+                }
+            }
             break;
             
         case kNPSConstant:
@@ -2493,8 +2611,16 @@ int16_t NBCCountNumArgs(nps_syntax_node_t * stree, nps_node_t r)
         switch (node->code)
         {
             case kNPSCommaList:
-                numArgs = NBCCountNumArgs(stree, node->op1)
-                + NBCCountNumArgs(stree, node->op2);
+                // along the list in a loop
+                numArgs = 0;
+                while (node->code == kNPSCommaList)
+                {
+                    numArgs += NBCCountNumArgs(stree, node->op2);
+                    r = node->op1;
+                    if (! NPSRefIsSyntaxNode(r)) { numArgs += NBCCountNumArgs(stree, r); break; }
+                    node = &stree[NPSRefToSyntaxNode(r)];
+                    if (node->code != kNPSCommaList) { numArgs += NBCCountNumArgs(stree, r); break; }
+                }
                 break;
         }
     }
@@ -2533,29 +2659,37 @@ newtRef NBCGenMakeFrameSlots_sub(nps_syntax_node_t * stree, nps_node_t r)
                 break;
                 
             case kNPSCommaList:
+            // the slots in a loop, not one recursion per slot
             {
-                newtRefVar	obj1;
-                newtRefVar	obj2;
-                
-                obj1 = NBCGenMakeFrameSlots_sub(stree, node->op1);
-                obj2 = NBCGenMakeFrameSlots_sub(stree, node->op2);
-                
-                if (NewtRefIsArray(obj1))
+                newtRefVar		obj2;
+                nps_node_t		first;
+                uint32_t		n;
+                nps_node_t *	items = NBCCommaItems(stree, node, &first, &n);
+
+                if (items == NULL)
+                    return NewtMakeMap(kNewtRefNIL, 0, NULL);
+
+                obj = NBCGenMakeFrameSlots_sub(stree, first);
+
+                for (uint32_t i = 0; i < n; i++)
                 {
-                    obj = obj1;
+                    if (! NewtRefIsArray(obj))
+                    {
+                        newtRefVar	initMap[1];
+
+                        initMap[0] = obj;
+                        obj = NewtMakeMap(kNewtRefNIL, 1, initMap);
+                    }
+
+                    obj2 = NBCGenMakeFrameSlots_sub(stree, items[i]);
+
+                    if (obj2 == NSSYM0(_proto))
+                        NewtSetMapFlags(obj, kNewtMapProto);
+
+                    NcAddArraySlot(obj, obj2);
                 }
-                else
-                {
-                    newtRefVar	initMap[1];
-                    
-                    initMap[0] = obj1;
-                    obj = NewtMakeMap(kNewtRefNIL, 1, initMap);
-                }
-                
-                if (obj2 == NSSYM0(_proto))
-                    NewtSetMapFlags(obj, kNewtMapProto);
-                
-                NcAddArraySlot(obj, obj2);
+
+                free(items);
             }
                 break;
         }
@@ -2611,6 +2745,9 @@ void NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret)
     nps_syntax_node_t *	node;
     bool	handled = true;
     
+    if (NBCStackLow())	// nested too deeply for the thread's stack
+        return;
+
     node = stree + n;
     
     if (kNPSConstituentList <= node->code)
@@ -2740,6 +2877,9 @@ newtRef NBCGenBC0(nps_syntax_node_t * stree, uint32_t size, bool ret, bool liter
     NBCGenBC_sub(stree, size - 1, ret);
     fn = NBCFnDone(&newt_bc_env);
 
+    if (nbc_too_deep)	// no function from code that was not all made
+        fn = kNewtRefNIL;
+
     if (NewtRefIsNotNIL(fn))
     {
         if (literal)
@@ -2817,6 +2957,9 @@ newtRef NBCCompileStr(char * s, bool ret)
     {
         return NewtThrow(err, kNewtRefNIL);
     }
+
+    if (NBCTooDeep())	// the source nests too deeply to compile here
+        return NewtThrow(kNErrCallDepth, kNewtRefNIL);
     
     return fn;
 }
