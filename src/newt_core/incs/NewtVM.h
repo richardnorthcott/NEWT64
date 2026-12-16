@@ -100,6 +100,7 @@ typedef struct {
     newtRefVar	sym;		///< シンボル
     uint32_t	pc;			///< プログラムカウンタ
     uint32_t	sp;			///< Operand stack depth at the try
+    uint32_t	handling;	///< The try is running one of its handlers
 } vm_excp_t;
 
 

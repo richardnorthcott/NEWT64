@@ -251,7 +251,7 @@ static int NOSIsLetter(uint32_t c)
 
 static int NOSIsSpace(uint32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 
-static uint32_t NOSFold(uint32_t c) { return NOSLower(NOSBaseLetter(c)); }
+static uint32_t NOSFold(uint32_t c) { return NOSUpper(NOSBaseLetter(c)); }
 
 // MARK: - Argument helpers
 
@@ -606,6 +606,9 @@ static newtRef NsStrReverse(newtRefArg rcvr, newtRefArg r)
 }
 
 // The sort order ignores case and accents: StrCompare("abc", "ABC") is 0.
+// Letters compare as capitals (so "_" sorts after them), and the result is
+// the difference of the first characters that differ, as on Newton OS
+// (StrCompare("_a", "va") is 9); a shorter string that starts the other is -1.
 static newtRef NsStrCompare(newtRefArg rcvr, newtRefArg a, newtRefArg b)
 {
     if (!NewtRefIsString(a)) return NewtThrow(kNErrNotAString, a);
@@ -617,7 +620,7 @@ static newtRef NsStrCompare(newtRefArg rcvr, newtRefArg a, newtRefArg b)
         i += NOSDecode(s, n, i, &c);
         j += NOSDecode(t, m, j, &d);
         c = NOSFold(c); d = NOSFold(d);
-        if (c != d) return NewtMakeInteger(c < d ? -1 : 1);
+        if (c != d) return NewtMakeInteger((int64_t)c - (int64_t)d);
     }
     return NewtMakeInteger(i < n ? 1 : j < m ? -1 : 0);
 }

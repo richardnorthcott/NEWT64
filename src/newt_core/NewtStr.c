@@ -633,7 +633,12 @@ newtRef NsStrExactCompare(newtRefArg rcvr, newtRefArg a, newtRefArg b)
         aString = NewtRefToString(a);
         bString = NewtRefToString(b);
         
-        theResult = NewtMakeInteger(strcmp(aString, bString));
+        // The difference of the first characters that differ, as on Newton
+        // OS (StrExactCompare("abc", "ABC") is 32); strcmp only promises the
+        // sign (an instrumented libc answers 1).
+        const unsigned char * p = (const unsigned char *)aString, * q = (const unsigned char *)bString;
+        while (*p && *p == *q) { p++; q++; }
+        theResult = NewtMakeInteger((int)*p - (int)*q);
     }
     
     return theResult;

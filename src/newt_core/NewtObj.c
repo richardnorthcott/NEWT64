@@ -3518,7 +3518,9 @@ newtRef NewtSlotsGetPath(newtRefArg r, newtRefArg p)
     if (NewtRefIsArray(r)) {
         return NewtGetArraySlot(r, p);
     } else {
-        return NcFullLookup(r, p);
+        // A path (frame.slot, frame.slot exists) follows _proto only, as in
+        // NewtonScript; _parent inheritance is for variables and sends.
+        return NcProtoLookup(r, p);
     }
 }
 

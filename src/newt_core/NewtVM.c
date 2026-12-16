@@ -507,9 +507,10 @@ void NVMThrowData(newtRefArg name, newtRefArg data)
     vm_excp_t *	excp;
     uint32_t	i;
 
-    // 例外処理中ならクリアする
-    NVMClearCurrException();
-
+    // A try whose handler is running does not catch what the handler
+    // throws; it is marked (below) rather than popped here, because the
+    // handler may have pushed handlers of its own (a try in a function it
+    // calls) that must still catch.
     CURREXCP = data;
 
     // Only this environment's handlers. A handler below excpbase belongs
@@ -520,11 +521,22 @@ void NVMThrowData(newtRefArg name, newtRefArg data)
     {
         excp = &EXCPSTACK[i - 1];
 
+        if (excp->handling)
+            continue;
+
         if (NewtHasSubclass(name, excp->sym))
         {
             // Handlers above this one belong to the activations and
             // inner try statements the throw has left; drop them.
             EXCPSP = i;
+            // The try's handlers stay until its handler ends (pop-handlers),
+            // marked as running.
+            for (uint32_t j = i; vm_env.excpbase < j; j--)
+            {
+                vm_excp_t * h = &EXCPSTACK[j - 1];
+                if (h->callsp != excp->callsp || h->excppc != excp->excppc) break;
+                h->handling = 1;
+            }
             reg_rewind(excp->callsp);
             PC = excp->pc;
             if (excp->sp <= SP || CALLSP == excp->callsp)
@@ -918,6 +930,7 @@ bool excp_push(newtRefArg sym, newtRefArg pc)
     excp->sym = sym;
     excp->pc = (uint32_t)NewtRefToInteger(pc);
     excp->sp = SP;
+    excp->handling = 0;
 
     EXCPSP++;
 
@@ -960,6 +973,11 @@ vm_excp_t * excp_top(void)
 void excp_pop_handlers(void)
 {
     vm_excp_t *	excp;
+
+    // First the handlers of activations that have returned (a return
+    // from inside a try or a handler leaves them).
+    while ((excp = excp_top()) != NULL && excp->callsp > CALLSP && vm_env.excpbase < EXCPSP)
+        excp_pop();
 
     excp = excp_top();
 
