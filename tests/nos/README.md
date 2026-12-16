@@ -57,8 +57,10 @@ once, the first time the VM starts.
   - Without a test, `ArrayPos` compares with `=`, so two equal strings are
     different items.
   - `Sort` is stable and sorts in place. Its tests are `'|<|`, `'|>|`,
-    `'|str<|`, `'|str>|` or a function; its key is nil, a slot, a path or a
-    function.
+    `'|str<|`, `'|str>|`, `'|sym<|`, `'|sym>|`, `'|chr<|`, `'|chr>|` or a
+    function; its key is nil, a slot, a path or a function.
+  - `SubstituteChars` repeats its replacements when there are fewer of
+    them than characters to replace.
 
 ## Limitations
 

@@ -399,6 +399,11 @@ newtRef NsGetSlot(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
 {
     newtObjRef	obj;
     
+    // Only a frame has slots; a binary or string here was read as a frame
+    // and crashed.
+    if (!NewtRefIsFrame(frame))
+        return kNewtRefUnbind;
+    
     obj = NewtRefToPointer(frame);
     
     if (obj != NULL)

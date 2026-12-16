@@ -670,7 +670,9 @@ static newtRef NsSubstituteChars(newtRefArg rcvr, newtRefArg r, newtRefArg from,
     for (size_t i = 0; i < n; ) {
         uint32_t c;
         i += NOSDecode(s, n, i, &c);
-        for (size_t j = 0; j < ns; j++) if (source[j] == c) { if (j < nt) c = target[j]; break; }
+        // The replacements repeat when there are fewer of them than characters
+        // to replace: SubstituteChars("abcdef", "abcdef", "XY") is "XYXYXY".
+        for (size_t j = 0; j < ns; j++) if (source[j] == c) { if (nt) c = target[j % nt]; break; }
         k += NOSEncode(c, out + k);
     }
     newtRefVar result = NewtMakeString2(out, (uint32_t)k, false);
@@ -841,6 +843,16 @@ static const char * kNOSLibrary =
     "    end;\n"
     "    if test = '|str<| or test = '|str=| then return StrCompare(a, b);\n"
     "    if test = '|str>| then return -StrCompare(a, b);\n"
+    "    if test = '|sym<| or test = '|sym>| then begin\n"
+    "        if not IsSymbol(a) then |NOS:TypeError|(-48410, a);\n"
+    "        if not IsSymbol(b) then |NOS:TypeError|(-48410, b);\n"
+    "        local r := StrCompare(SymbolName(a), SymbolName(b));\n"
+    "        return if test = '|sym>| then -r else r;\n"
+    "    end;\n"
+    "    if test = '|chr<| or test = '|chr>| then begin\n"
+    "        local r := Ord(a) - Ord(b);\n"
+    "        return if test = '|chr>| then -r else r;\n"
+    "    end;\n"
     "    if test = '|=| then return if a = b then 0 else 1;\n"
     "    |NOS:TypeError|(-48411, test);\n"
     "end);\n"
