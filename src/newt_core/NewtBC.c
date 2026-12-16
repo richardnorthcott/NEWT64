@@ -912,7 +912,9 @@ newtRef NBCFnDone(nbc_env_t ** envP)
         NBCGenCodeEnv(env, kNBCReturn, 0);
         
         fn = env->func;
-        instr = NewtMakeBinary(kNewtRefNIL, ENV_BC(env), ENV_CX(env), true);
+        // A nested function's code is a literal; a top-level run's is
+        // an ordinary object, collected once the run is over (NBCGenBC0)
+        instr = NewtMakeBinary(kNewtRefNIL, ENV_BC(env), ENV_CX(env), env->parent != NULL);
         NcSetSlot(fn, NSSYM0(instructions), instr);
         
         literals = NcGetSlot(fn, NSSYM0(literals));
@@ -2712,15 +2714,37 @@ void NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret)
 
 newtRef NBCGenBC(nps_syntax_node_t * stree, uint32_t size, bool ret)
 {
+    return NBCGenBC0(stree, size, ret, true);
+}
+
+
+/*------------------------------------------------------------------------*/
+/** The same, the function a literal or not
+ *
+ * @param stree		[in] 構文木
+ * @param size		[in] 構文木の長さ
+ * @param ret		[in] 戻り値の有無
+ * @param literal	[in] whether the function is made a literal. Literals
+ *					are never collected: a host that evaluates source over
+ *					and over (NVMInterpretStr) keeps the top-level function
+ *					an ordinary object, so it goes once the run is over.
+ *					What it holds (strings, nested functions) stays literal.
+ *
+ * @return			関数オブジェクト
+ */
+
+newtRef NBCGenBC0(nps_syntax_node_t * stree, uint32_t size, bool ret, bool literal)
+{
     newtRefVar	fn;
-    
+
     NBCGenBC_sub(stree, size - 1, ret);
     fn = NBCFnDone(&newt_bc_env);
-    
+
     if (NewtRefIsNotNIL(fn))
     {
-        fn = NewtPackLiteral(fn);
-        
+        if (literal)
+            fn = NewtPackLiteral(fn);
+
         if (NEWT_DUMPBC)
         {
             NewtFprintf(stderr, "*** byte code ***\n");

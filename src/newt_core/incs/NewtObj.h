@@ -179,6 +179,8 @@ newtRef		NewtMakeNativeFn0(void * funcPtr, uint32_t numArgs, bool indefinite, ch
 newtRef		NewtDefGlobalFn0(newtRefArg sym, void * funcPtr, uint32_t numArgs, bool indefinite, char * doc);
 // new style
 newtRef		NewtMakeNativeFunc0(void * funcPtr, uint32_t numArgs, bool indefinite, char * doc);
+const newtRef *	NewtNativeFuncRoots(uint32_t * count);
+void		NewtNativeFuncForget(void);
 newtRef		NewtDefGlobalFunc0(newtRefArg sym, void * funcPtr, uint32_t numArgs, bool indefinite, char * doc);
 
 bool		NewtHasSubclass(newtRefArg sub, newtRefArg supr);

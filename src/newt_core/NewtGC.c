@@ -77,6 +77,7 @@ static bool			gc_rootsauto = false;	///< objects made now are roots
 static newtObjRef *	gc_wlits = NULL;
 static uint32_t		gc_wlitn = 0;
 static uint32_t		gc_wlitmax = 0;
+static int32_t		gc_usedafter = 0;	// In use after the last collection (NewtGCDue)
 
 
 #if 0
@@ -556,6 +557,16 @@ void NewtGCStackMark(vm_env_t * env, bool mark)
 void NewtGCMark(vm_env_t * env, bool mark)
 {
     NewtGCRefMark(NcGetRoot(), mark);
+
+    // The native function objects made once (NewtObj.c).
+    {
+        uint32_t		n = 0;
+        const newtRef *	roots = NewtNativeFuncRoots(&n);
+
+        for (uint32_t i = 0; i < n; i++)
+            NewtGCRefMark(roots[i], mark);
+    }
+
     //    NewtGCRefMark(NSGetGlobals(), mark);
     //    NewtGCRefMark(NSGetGlobalFns(), mark);
     //    NewtGCRefMark(NSGetMagicPointers(), mark);
@@ -617,6 +628,25 @@ void NewtGC(void)
     
     NEWT_SWEEP = ! NEWT_SWEEP;
     NEWT_NEEDGC = false;
+    gc_usedafter = NEWT_POOL->usesize;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** Whether a collection is due before a new top-level run: one is
+ * wanted (NEWT_NEEDGC), or more than slack bytes have been allocated since
+ * the last. Collecting before every run marked the whole heap each time the
+ * host evaluated anything (milliseconds for a large heap); with this, idle
+ * evaluations collect only now and then.
+ *
+ * @param slack		[in] bytes
+ *
+ * @return			true when NewtGC should run
+ */
+
+bool NewtGCDue(int32_t slack)
+{
+    return NEWT_NEEDGC || NEWT_POOL == NULL || NEWT_POOL->usesize - gc_usedafter > slack;
 }
 
 
@@ -702,6 +732,21 @@ void NewtGCRootRefs(const newtRef * refs, uint32_t n)
 uint32_t NewtGCRootDepth(void)
 {
     return gc_rootsp;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** Drops the roots added since the stack was depth deep
+ *
+ * @param depth		[in] what NewtGCRootDepth answered
+ *
+ * @return			なし
+ */
+
+void NewtGCRootsTrim(uint32_t depth)
+{
+    if (depth < gc_rootsp)
+        gc_rootsp = depth;
 }
 
 

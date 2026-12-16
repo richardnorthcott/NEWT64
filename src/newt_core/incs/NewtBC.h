@@ -109,6 +109,7 @@ void		NBCInit(void);
 void		NBCCleanup(void);
 newtRef		NBCConstantTable(void);
 newtRef		NBCGenBC(nps_syntax_node_t * stree, uint32_t size, bool ret);
+newtRef		NBCGenBC0(nps_syntax_node_t * stree, uint32_t size, bool ret, bool literal);
 newtRef		NBCCompileFile(char * s, bool ret);
 newtRef		NBCCompileStr(char * s, bool ret);
 void		NBError(int32_t err);

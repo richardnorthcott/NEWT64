@@ -457,6 +457,7 @@ void NewtCleanup(void)
         NewtPoolRelease(NEWT_POOL);
         NewtMemFree(NEWT_POOL);
         NEWT_POOL = NULL;
+        NewtNativeFuncForget();	// Its objects were in the pool
     }
 }
 

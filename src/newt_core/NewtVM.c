@@ -4388,7 +4388,9 @@ newtRef NVMInterpret(newtRefArg fn, newtErr * errP)
         NVMStackStart();
 
         NVMInit();
-        NewtGC();
+        // Only when one is due (NewtGCDue), not before every run
+        if (NewtGCDue(256 * 1024))
+            NewtGC();
 
         result = NVMCall(fn, 0, &err);
 
@@ -4423,12 +4425,18 @@ newtRef NVMInterpret2(nps_syntax_node_t * stree, uint32_t numStree, newtErr * er
     {
         newtRefVar	fn = kNewtRefNIL;
 
+        uint32_t	depth = NewtGCRootDepth();
+
         NBCInit();
-        fn = NBCGenBC(stree, numStree, true);
+        // The top-level function an ordinary object, a root while it
+        // runs, collected afterwards (a host evaluates source over and over)
+        fn = NBCGenBC0(stree, numStree, true, false);
+        NewtGCRoot(fn);
         NBCCleanup();
         NPSCleanup();
 
         result = NVMInterpret(fn, errP);
+        NewtGCRootsTrim(depth);
     }
 
     return result;

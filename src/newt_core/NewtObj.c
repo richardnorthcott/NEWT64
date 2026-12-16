@@ -4320,6 +4320,93 @@ newtRef NewtDefGlobalFn0(newtRefArg sym, void * funcPtr, uint32_t numArgs, bool 
 
 
 /*------------------------------------------------------------------------*/
+// One function object for each native function.
+//
+// NVMInit defines the native global functions again for each evaluation, so
+// a script's replacement of one lasts until the next. Making new function
+// objects each time allocated about 100 KB per evaluation, and their doc
+// strings, constant objects, were never collected (some 24 KB each time,
+// without end). A native function's object is now made once and kept here;
+// defining it again binds the same object.
+
+typedef struct {
+    void *			fn;
+    const char *	doc;
+    uint32_t		numArgs;
+    bool			indefinite;
+    newtRef			ref;
+} NewtNativeEntry;
+
+static NewtNativeEntry *	gNatives = NULL;		// open addressing, by function pointer
+static uint32_t			gNativesRoom = 0;		// a power of two
+static newtRef *		gNativeRefs = NULL;		// the same objects, for the collector
+static uint32_t			gNativeRefsN = 0;
+
+static uint32_t NewtNativeHash(void * fn, uint32_t room)
+{
+    uintptr_t p = (uintptr_t)fn;
+    return (uint32_t)((p >> 3) ^ (p >> 17)) & (room - 1);
+}
+
+static bool NewtNativeSame(const NewtNativeEntry * e, void * fn, uint32_t numArgs, bool indefinite, const char * doc)
+{
+    if (e->fn != fn || e->numArgs != numArgs || e->indefinite != indefinite) return false;
+    if (e->doc == doc) return true;
+    return e->doc && doc && strcmp(e->doc, doc) == 0;
+}
+
+// The kept object for this native, or kNewtRefUnbind.
+static newtRef NewtNativeFind(void * fn, uint32_t numArgs, bool indefinite, const char * doc)
+{
+    if (gNativesRoom == 0) return kNewtRefUnbind;
+    for (uint32_t i = NewtNativeHash(fn, gNativesRoom); gNatives[i].fn; i = (i + 1) & (gNativesRoom - 1))
+        if (NewtNativeSame(&gNatives[i], fn, numArgs, indefinite, doc)) return gNatives[i].ref;
+    return kNewtRefUnbind;
+}
+
+static void NewtNativeKeep(void * fn, uint32_t numArgs, bool indefinite, const char * doc, newtRefArg ref)
+{
+    if ((gNativeRefsN + 1) * 2 > gNativesRoom)
+    {   // grow, keeping the table at most half full
+        uint32_t room = gNativesRoom ? gNativesRoom * 2 : 4096;
+        NewtNativeEntry * t = calloc(room, sizeof(NewtNativeEntry));
+        newtRef * refs = realloc(gNativeRefs, (size_t)room * sizeof(newtRef));
+        if (t == NULL || refs == NULL) { free(t); if (refs) gNativeRefs = refs; return; }
+        gNativeRefs = refs;
+        for (uint32_t k = 0; k < gNativesRoom; k++)
+        {
+            if (! gNatives[k].fn) continue;
+            uint32_t i = NewtNativeHash(gNatives[k].fn, room);
+            while (t[i].fn) i = (i + 1) & (room - 1);
+            t[i] = gNatives[k];
+        }
+        free(gNatives);
+        gNatives = t;
+        gNativesRoom = room;
+    }
+
+    uint32_t i = NewtNativeHash(fn, gNativesRoom);
+    while (gNatives[i].fn) i = (i + 1) & (gNativesRoom - 1);
+    gNatives[i] = (NewtNativeEntry){ fn, doc, numArgs, indefinite, ref };
+    gNativeRefs[gNativeRefsN++] = ref;
+}
+
+/** The kept native function objects, marked by the collector. */
+const newtRef * NewtNativeFuncRoots(uint32_t * count)
+{
+    *count = gNativeRefsN;
+    return gNativeRefs;
+}
+
+/** Forgets the kept native function objects (their pool is gone). */
+void NewtNativeFuncForget(void)
+{
+    free(gNatives); gNatives = NULL; gNativesRoom = 0;
+    free(gNativeRefs); gNativeRefs = NULL; gNativeRefsN = 0;
+}
+
+
+/*------------------------------------------------------------------------*/
 /** ネイティブ関数（rcvrあり）の関数オブジェクトを作成する
  *
  * @param funcPtr		[in] 関数のポインタ
@@ -4341,15 +4428,21 @@ newtRef NewtMakeNativeFunc0(void * funcPtr, uint32_t numArgs, bool indefinite, c
     };
     
     newtRefVar	fn;
-    
+
+    // The object made the first time (see above)
+    fn = NewtNativeFind(funcPtr, numArgs, indefinite, doc);
+    if (fn != kNewtRefUnbind)
+        return fn;
+
     // function
     fn = NewtMakeFrame2(sizeof(fnv) / (sizeof(newtRefVar) * 2), fnv);
-    
+
     NcSetSlot(fn, NSSYM0(funcPtr), NewtMakeAddress(funcPtr));
     NcSetSlot(fn, NSSYM0(numArgs), NewtMakeInteger(numArgs));
     NcSetSlot(fn, NSSYM0(indefinite), NewtMakeBoolean(indefinite));
     NcSetSlot(fn, NSSYM0(docString), NSSTRCONST(doc));
-    
+    NewtNativeKeep(funcPtr, numArgs, indefinite, doc, fn);
+
     return fn;
 }
 
