@@ -1068,7 +1068,11 @@ void iter_next(newtRefArg iter)
             }
             else
             {
-                index = NewtGetArraySlot(map, pos + 1);
+                // The slot's name through the whole map chain; a frame that
+                // gained slots has a map whose own array holds only the new ones.
+                uint32_t	base = 0;
+
+                index = NewtGetMapIndex(map, pos, &base);
                 value = NewtGetFrameSlot(obj, pos);
             }
         }
@@ -1100,7 +1104,11 @@ void iter_next(newtRefArg iter)
                 continue;
             }
 
-            index = NewtGetArraySlot(map, pos + 1);
+            {
+                uint32_t	base = 0;
+
+                index = NewtGetMapIndex(map, pos, &base);	// through the map chain
+            }
 
             if (index != NSSYM0(_proto))
             {
@@ -2983,6 +2991,10 @@ void is_get_path(int16_t b)
     if (NewtRefIsNotNIL(a1))
     {
         r = NcGetPath(a1, a2);
+        // A missing slot reads as nil, as on Newton OS (it was unbound, so
+        // f.missing = nil was false).
+        if (r == kNewtRefUnbind)
+            r = kNewtRefNIL;
     }
     else
     {

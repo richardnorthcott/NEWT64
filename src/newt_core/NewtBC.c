@@ -1336,24 +1336,20 @@ void NBCGenAnd(nps_syntax_node_t * stree, nps_node_t op1, nps_node_t op2)
 {
     uint32_t	cx1;
     uint32_t	cx2;
+    uint32_t	cx3;
     
-    // オペランド１
+    // As on Newton OS, the value is TRUE or NIL, never an operand
+    // (a and b gave b's value).
     NBCGenBC_op(stree, op1);
-    
-    // NIL なら分岐
     cx1 = NBCGenBranch(kNBCBranchIfFalse);
-    
-    // オペランド２
     NBCGenBC_op(stree, op2);
-    // 式の最後へ分岐
-    cx2 = NBCGenBranch(kNBCBranch);
-    
-    // 戻り値をプッシュ
-    NBCBackPatch(cx1, CX);		// 分岐をバックパッチ
-    NBCGenPUSH(kNewtRefNIL);	// 戻り値は NIL
-    
-    // 式の最後
-    NBCBackPatch(cx2, CX);		// 分岐をバックパッチ
+    cx2 = NBCGenBranch(kNBCBranchIfFalse);
+    NBCGenPUSH(kNewtRefTRUE);
+    cx3 = NBCGenBranch(kNBCBranch);
+    NBCBackPatch(cx1, CX);
+    NBCBackPatch(cx2, CX);
+    NBCGenPUSH(kNewtRefNIL);
+    NBCBackPatch(cx3, CX);
 }
 
 
@@ -1371,28 +1367,20 @@ void NBCGenOr(nps_syntax_node_t * stree, nps_node_t op1, nps_node_t op2)
 {
     uint32_t	cx1;
     uint32_t	cx2;
+    uint32_t	cx3;
     
-    // オペランド１
+    // As on Newton OS, the value is TRUE or NIL, never an operand
+    // (nil or b gave b's value).
     NBCGenBC_op(stree, op1);
-    
-    // TRUE なら分岐
     cx1 = NBCGenBranch(kNBCBranchIfTrue);
-    
-    // オペランド２
     NBCGenBC_op(stree, op2);
-    // 式の最後へ分岐
-    cx2 = NBCGenBranch(kNBCBranch);
-    
-    // 戻り値をプッシュ
-    NBCBackPatch(cx1, CX);		// 分岐をバックパッチ
-    
-    if (NPSRefIsSyntaxNode(op1))
-        NBCGenPUSH(kNewtRefTRUE);
-    else
-        NBCGenPUSH(op1);
-    
-    // 式の最後
-    NBCBackPatch(cx2, CX);		// 分岐をバックパッチ
+    cx2 = NBCGenBranch(kNBCBranchIfTrue);
+    NBCGenPUSH(kNewtRefNIL);
+    cx3 = NBCGenBranch(kNBCBranch);
+    NBCBackPatch(cx1, CX);
+    NBCBackPatch(cx2, CX);
+    NBCGenPUSH(kNewtRefTRUE);
+    NBCBackPatch(cx3, CX);
 }
 
 
