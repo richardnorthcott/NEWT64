@@ -89,15 +89,21 @@ static newtRef NsSignum(newtRefArg rcvr, newtRefArg r)
     return NewtMakeReal((double)((x > 0) - (x < 0)));
 }
 
-// Max and Min return one of their arguments unchanged: Min(2, 2.5) is the integer 2.
+// Max and Min return one of their arguments unchanged: Min(2, 2.5) is the
+// integer 2. Both must be numbers, or both strings; anything else throws
+// evt.ex.fr with error -48210 (kNErrBadArgs).
 static newtRef NOSPick(newtRefArg a, newtRefArg b, int wantMax)
 {
     double x, y;
     if (NOSNumber(a, &x) && NOSNumber(b, &y))
         return (wantMax ? y > x : y < x) ? b : a;
-    newtRefVar greater = NcGreaterThan(b, a);
-    newtRefVar less = NcLessThan(b, a);
-    return NewtRefIsNotNIL(wantMax ? greater : less) ? b : a;
+    if (NewtRefIsString(a) && NewtRefIsString(b))
+    {
+        newtRefVar greater = NcGreaterThan(b, a);
+        newtRefVar less = NcLessThan(b, a);
+        return NewtRefIsNotNIL(wantMax ? greater : less) ? b : a;
+    }
+    return NewtThrowError(kNErrBadArgs);
 }
 
 static newtRef NsMax(newtRefArg rcvr, newtRefArg a, newtRefArg b) { return NOSPick(a, b, 1); }
@@ -715,16 +721,18 @@ static newtRef NsStripDiacriticals(newtRefArg rcvr, newtRefArg r)
     return result;
 }
 
+// StrReverse(str) reverses the string in place (by characters) and returns it.
 static newtRef NsStrReverse(newtRefArg rcvr, newtRefArg r)
 {
     if (!NewtRefIsString(r)) return NewtThrow(kNErrNotAString, r);
+    WRITABLE_STRING(r);
     const uint8_t * s = (const uint8_t *)NewtRefToString(r);
     size_t n = NewtStringLength(r);
     char * out = malloc(n + 1);
     if (!out) return NewtThrow0(kNErrOutOfObjectMemory);
     size_t end = n;
     for (size_t i = 0; i < n; ) { uint32_t c; size_t k = NOSDecode(s, n, i, &c); end -= k; memcpy(out + end, s + i, k); i += k; }
-    newtRefVar result = NewtMakeString2(out, (uint32_t)n, false);
+    newtRefVar result = NOSSetStringBytes(r, out, n);
     free(out);
     return result;
 }

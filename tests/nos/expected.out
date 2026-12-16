@@ -229,4 +229,7 @@ LSearch(fn true) => 1
 LSearch(fn any) => 0
 LSearch(fn nil) => nil
 LSearch(fn one) => nil
+Max(num, str) => EXC evt.ex.fr -48210
+Min(nil, nil) => EXC evt.ex.fr -48210
+StrReverse in place => "cba"
 PROBE-DONE

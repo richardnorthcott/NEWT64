@@ -251,6 +251,9 @@ local cases := [
  "LSearch(fn any)", func() LSearch([1, 2], 2, 0, func(a, b) "x", nil),
  "LSearch(fn nil)", func() LSearch([1, 2, 3], 2, 0, func(a, b) nil, nil),
  "LSearch(fn one)", func() LSearch([1, 2, 3], 2, 0, func(a, b) 1, nil),
+ "Max(num, str)", func() Max(1, "a"),
+ "Min(nil, nil)", func() Min(nil, nil),
+ "StrReverse in place", func() begin local s := Clone("abc"); StrReverse(s); s end,
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;
