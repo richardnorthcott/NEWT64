@@ -149,7 +149,7 @@ newtRef NcFullLookupFrame(newtRefArg start, newtRefArg name)
             current = NcResolveMagicPointer(current);
             
             if (NewtRefIsMagicPointer(current))
-                return kNewtRefUnbind;
+                break;	// an undefined magic pointer ends the _proto chain; the _parent chain goes on
             
             if (NewtHasSlot(current, name))
                 return current;
@@ -431,6 +431,11 @@ newtRef NsSetLength(newtRefArg rcvr, newtRefArg r, newtRefArg len)
 
 newtRef NsHasSlot(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
 {
+    // As on Newton OS, a non-frame is an error (a string or array was read
+    // as a frame).
+    if (! NewtRefIsFrame(frame))
+        return NewtThrow(kNErrNotAFrame, frame);
+
     return NewtMakeBoolean(NewtHasSlot(frame, slot));
 }
 
@@ -1418,6 +1423,11 @@ newtRef NcAddArraySlot(newtRefArg r, newtRefArg v)
 {
     newtObjRef	obj;
     
+    // Only an array grows; nil or another object here read through a
+    // bad pointer and crashed (an unset system global, a missing proto).
+    if (! NewtRefIsArray(r))
+        return NewtThrow(kNErrNotAnArray, r);
+
     obj = NewtRefToPointer(r);
     
     if (obj != NULL)

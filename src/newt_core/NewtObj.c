@@ -3318,7 +3318,9 @@ newtRef NewtGetMapIndex(newtRefArg r, uint32_t index, uint32_t * indexP)
     
     superMap = NewtGetArraySlot(r, 0);
     
-    if (NewtRefIsNIL(superMap))
+    // A super map is a map (an array); a first slot holding flags (0)
+    // was followed as a map and crashed
+    if (NewtRefIsNIL(superMap) || ! NewtRefIsArray(superMap))
     {
         *indexP = 0;
     }
@@ -3415,7 +3417,9 @@ bool NewtFindMapIndex(newtRefArg r, newtRefArg v, uint32_t * indexP)
     
     superMap = NewtGetArraySlot(r, 0);
     
-    if (NewtRefIsNIL(superMap))
+    // A super map is a map (an array); a first slot holding flags (0)
+    // was followed as a map and crashed
+    if (NewtRefIsNIL(superMap) || ! NewtRefIsArray(superMap))
     {
         *indexP = 0;
     }
@@ -3528,6 +3532,10 @@ bool NewtHasSlot(newtRefArg frame, newtRefArg slot)
     newtRefVar	map;
     uint32_t	i;
     
+    // Only a frame has slots (a string's or array's data was read as a map)
+    if (! NewtRefIsFrame(frame))
+        return false;
+
     map = NewtFrameMap(frame);
     
     if (NewtRefIsNIL(map))
@@ -4041,7 +4049,7 @@ bool NewtAssignment(newtRefArg start, newtRefArg name, newtRefArg value)
             current = NcResolveMagicPointer(current);
             
             if (NewtRefIsMagicPointer(current))
-                return kNewtRefUnbind;
+                break;	// an undefined magic pointer ends the _proto chain; the _parent chain goes on
             
             if (NewtHasSlot(current, name))
             {
@@ -4147,7 +4155,7 @@ bool NewtHasVariable(newtRefArg r, newtRefArg name)
         while (NewtRefIsNotNIL(current))
         {
             if (NewtRefIsMagicPointer(current))
-                return false;
+                break;	// an undefined magic pointer ends the _proto chain; the _parent chain goes on
             
             if (NewtHasSlot(current, name))
                 return true;
