@@ -564,7 +564,9 @@ newtRef NsHasGlobalFn(newtRefArg rcvr, newtRefArg r)
 
 newtRef NsGetGlobalFn(newtRefArg rcvr, newtRefArg r)
 {
-    return NcGetSlot(GLOBAL_FNS, r);
+    // an undefined function reads as nil, not #UNBIND, as on Newton OS.
+    newtRefVar fn = NcGetSlot(GLOBAL_FNS, r);
+    return fn == kNewtRefUnbind ? kNewtRefNIL : fn;
 }
 
 
@@ -649,7 +651,9 @@ newtRef NsHasGlobalVar(newtRefArg rcvr, newtRefArg r)
 
 newtRef NsGetGlobalVar(newtRefArg rcvr, newtRefArg r)
 {
-    return NcGetSlot(GLOBALS, r);
+    // an undefined variable reads as nil, not #UNBIND, as on Newton OS.
+    newtRefVar v = NcGetSlot(GLOBALS, r);
+    return v == kNewtRefUnbind ? kNewtRefNIL : v;
 }
 
 
