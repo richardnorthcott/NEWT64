@@ -852,7 +852,12 @@ newtRef NSOFReadArray(nsof_stream_t * nsof, int type)
     newtRefVar	r;
     int32_t		xlen;
     
+    uint32_t	slot;
+    
     xlen = NSOFReadXlong(nsof);
+    // As for binaries, the array is numbered before its class.
+    slot = NewtLength(nsof->precedents);
+    NcAddArraySlot(nsof->precedents, kNewtRefNIL);
     
     if (type == kNSOFArray)
     {
@@ -861,7 +866,7 @@ newtRef NSOFReadArray(nsof_stream_t * nsof, int type)
     }
     
     r = NewtMakeArray(klass, xlen);
-    NcAddArraySlot(nsof->precedents, r);
+    NewtSetArraySlot(nsof->precedents, slot, r);
     
     if (NewtRefIsNotNIL(r))
     {
@@ -900,7 +905,12 @@ newtRef NSOFReadFrame(nsof_stream_t * nsof)
     xlen = NSOFReadXlong(nsof);
     
     if (xlen == 0)
-        return NcMakeFrame();
+    {
+        // Newton OS registers empty frames as precedents too.
+        r = NcMakeFrame();
+        NcAddArraySlot(nsof->precedents, r);
+        return r;
+    }
     
     map = NewtMakeMap(kNewtRefNIL, xlen, NULL);
     r = NewtMakeFrame(map, xlen);
@@ -1055,6 +1065,16 @@ newtRef NSOFReadNSOF(nsof_stream_t * nsof)
             break;
             
         case kNSOFBinaryObject:
+            {
+                // Newton OS numbers a binary before its class symbol;
+                // reserve its precedent slot first so shared classes resolve.
+                uint32_t slot = NewtLength(nsof->precedents);
+                NcAddArraySlot(nsof->precedents, kNewtRefNIL);
+                r = NSOFReadBinary(nsof, type);
+                NewtSetArraySlot(nsof->precedents, slot, r);
+            }
+            break;
+
         case kNSOFString:
             r = NSOFReadBinary(nsof, type);
             NcAddArraySlot(nsof->precedents, r);
