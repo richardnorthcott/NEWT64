@@ -1387,6 +1387,34 @@ newtErr NVMFuncCheck(newtRefArg fn, int16_t numArgs)
 
 
 /*------------------------------------------------------------------------*/
+/** a native function starts: its arguments (the top numArgs values of
+ * the stack), receiver and function are GC roots until NewtGCNativeLeave,
+ * and so is everything its C code makes.
+ *
+ * @param fn		[in] the native function
+ * @param rcvr		[in] its receiver
+ * @param numArgs	[in] the number of arguments on the stack
+ *
+ * @return			the mark for NewtGCNativeLeave
+ */
+
+static newtGCMark NVMNativeRoots(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
+{
+    newtGCMark	mark = NewtGCNativeEnter();
+    uint32_t	n = 0 < numArgs ? (uint32_t)numArgs : 0;
+
+    if (SP < n)
+        n = SP;
+
+    NewtGCRootRefs(STACK + SP - n, n);
+    NewtGCRoot(fn);
+    NewtGCRoot(rcvr);
+
+    return mark;
+}
+
+
+/*------------------------------------------------------------------------*/
 /** ネイティブ関数（rcvrなし）の呼出し
  *
  * @param fn		[in] 関数オブジェクト
@@ -1407,6 +1435,9 @@ void NVMCallNativeFn(newtRefArg fn, int16_t numArgs)
     if (funcPtr == NULL)
         return;
     uint32_t	callsp = CALLSP;
+    // the arguments, still on the stack, and what the native makes are
+    // GC roots while it runs (NewtGC.c), so a callback can't free them.
+    newtGCMark	gcmark = NVMNativeRoots(fn, kNewtRefUnbind, numArgs);
 
     minArgs = (int32_t)NewtRefToInteger(NcGetSlot(fn, NSSYM0(numArgs)));
     indefinite = NcGetSlot(fn, NSSYM0(indefinite));
@@ -1605,6 +1636,8 @@ void NVMCallNativeFn(newtRefArg fn, int16_t numArgs)
                 break;
         }
     }
+    NewtGCNativeLeave(gcmark, r);
+
     // When the native threw and a handler took over (the call stack
     // moved), the handler's stack is in place; pushing a result would leave a
     // stray value under it.
@@ -1637,6 +1670,9 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
     if (funcPtr == NULL)
         return;
     uint32_t	callsp = CALLSP;
+    // the arguments, still on the stack, and what the native makes are
+    // GC roots while it runs (NewtGC.c), so a callback can't free them.
+    newtGCMark	gcmark = NVMNativeRoots(fn, rcvr, numArgs);
 
     minArgs = (int32_t)NewtRefToInteger(NcGetSlot(fn, NSSYM0(numArgs)));
     indefinite = NcGetSlot(fn, NSSYM0(indefinite));
@@ -1835,6 +1871,8 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
                 break;
         }
     }
+    NewtGCNativeLeave(gcmark, r);
+
     // When the native threw and a handler took over (the call stack
     // moved), the handler's stack is in place; pushing a result would leave a
     // stray value under it.
@@ -4078,6 +4116,9 @@ void NVMLoop(uint32_t callsp)
     int16_t	b;
     uint8_t	op;
     uint8_t	a;
+    // what NewtonScript code makes is not rooted (NewtGC.c); the result
+    // is, when a native called this code.
+    bool		gcauto = NewtGCAutoRootOff();
 
     vm_env.level++;
 
@@ -4138,6 +4179,7 @@ void NVMLoop(uint32_t callsp)
     }
 
     vm_env.level--;
+    NewtGCAutoRootRestore(gcauto, stk_top());
 }
 
 

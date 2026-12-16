@@ -47,6 +47,30 @@ static void		NewtGCStackMark(vm_env_t * env, bool mark);
 static void		NewtGCMark(vm_env_t * env, bool mark);
 
 
+/* The roots of the native functions that are running.
+ *
+ * A native's arguments come off the VM stack before it runs, and the objects
+ * it makes live only in its C variables. Neither is reachable from the VM,
+ * so a collection during a callback (a NewtonScript function or method the
+ * native calls) freed them while the native still used them. While a native
+ * runs, these are roots:
+ *   - its arguments, receiver and function (NewtGCRootRefs, NewtGCRoot);
+ *   - every object made while its own C code is what runs ("auto" rooting;
+ *     it is off while NewtonScript code runs in NVMLoop);
+ *   - the result of each callback and of each native it calls;
+ *   - whatever it roots itself with NewtGCRoot.
+ * They stay roots until the native returns (NewtGCNativeLeave). A reference
+ * the native reads out of another object is safe only while that object
+ * still holds it: a callback can take it out. Collections happen only
+ * between instructions in NVMLoop and when an evaluation starts, so a native
+ * that calls nothing back is never interrupted by one.
+ */
+static newtRef *	gc_roots = NULL;		///< the root stack
+static uint32_t		gc_rootsp = 0;			///< its depth
+static uint32_t		gc_rootsmax = 0;		///< its capacity
+static bool			gc_rootsauto = false;	///< objects made now are roots
+
+
 #if 0
 #pragma mark -
 #endif
@@ -180,6 +204,11 @@ newtObjRef NewtObjChainAlloc(newtPool pool, size_t size, size_t dataSize)
         NewtPoolChain(pool, obj, dataSize == 0);
         pool->usesize += size + dataSize;
     }
+    
+    // an object a native's C code makes is a root until the native
+    // returns (literals are never collected).
+    if (gc_rootsauto && 0 < dataSize)
+        NewtGCRoot(NewtMakePointer(obj));
     
     return obj;
 }
@@ -540,6 +569,14 @@ void NewtGC(void)
         NewtGCMark(env, NEWT_SWEEP);
     }
     
+    // The running natives' roots.
+    {
+        uint32_t	i;
+        
+        for (i = 0; i < gc_rootsp; i++)
+            NewtGCRefMark(gc_roots[i], NEWT_SWEEP);
+    }
+    
     NewtPoolSweep(NEWT_POOL, NEWT_SWEEP);
     
     NEWT_SWEEP = ! NEWT_SWEEP;
@@ -564,4 +601,153 @@ newtRef	NsGC(newtRefArg rcvr)
 {
     NEWT_NEEDGC = true;
     return kNewtRefNIL;
+}
+
+
+#if 0
+#pragma mark -
+#endif
+/*------------------------------------------------------------------------*/
+/** makes an object a GC root until the running native returns
+ *
+ * @param r			[in] the object (anything else is ignored)
+ *
+ * @return			なし
+ *
+ * @note			For a native's C code: a root made when no native runs
+ *					would stay for good.
+ */
+
+void NewtGCRoot(newtRefArg r)
+{
+    if (! NewtRefIsPointer(r))
+        return;
+    
+    if (gc_rootsp == gc_rootsmax)
+    {
+        uint32_t	n = gc_rootsmax ? gc_rootsmax * 2 : 256;
+        newtRef *	a = realloc(gc_roots, n * sizeof(newtRef));
+        
+        if (a == NULL)
+            return;
+        
+        gc_roots = a;
+        gc_rootsmax = n;
+    }
+    
+    gc_roots[gc_rootsp++] = r;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** makes several objects GC roots (NewtGCRoot)
+ *
+ * @param refs		[in] the references
+ * @param n			[in] how many
+ *
+ * @return			なし
+ */
+
+void NewtGCRootRefs(const newtRef * refs, uint32_t n)
+{
+    uint32_t	i;
+    
+    for (i = 0; i < n; i++)
+        NewtGCRoot(refs[i]);
+}
+
+
+/*------------------------------------------------------------------------*/
+/** the root stack's depth (for tests)
+ *
+ * @return			the number of roots
+ */
+
+uint32_t NewtGCRootDepth(void)
+{
+    return gc_rootsp;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** a native starts: what it makes is rooted from now on
+ *
+ * @return			the mark to give NewtGCNativeLeave
+ */
+
+newtGCMark NewtGCNativeEnter(void)
+{
+    newtGCMark	mark;
+    
+    mark.sp = gc_rootsp;
+    mark.autoRoot = gc_rootsauto;
+    gc_rootsauto = true;
+    
+    return mark;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** a native returns: its roots go
+ *
+ * @param mark		[in] what NewtGCNativeEnter returned
+ * @param result	[in] its result, a root of the native that called it
+ *					from C, if one did
+ *
+ * @return			なし
+ */
+
+void NewtGCNativeLeave(newtGCMark mark, newtRefArg result)
+{
+    if (mark.sp < gc_rootsp)
+        gc_rootsp = mark.sp;
+    
+    gc_rootsauto = mark.autoRoot;
+    
+    if (gc_rootsauto)
+        NewtGCRoot(result);
+    
+    // a deep native (a large file read) leaves a large stack behind
+    if (gc_rootsp == 0 && 65536 < gc_rootsmax)
+    {
+        free(gc_roots);
+        gc_roots = NULL;
+        gc_rootsmax = 0;
+    }
+}
+
+
+/*------------------------------------------------------------------------*/
+/** NewtonScript code starts to run (NVMLoop): what it makes is not
+ * rooted
+ *
+ * @return			whether it was
+ */
+
+bool NewtGCAutoRootOff(void)
+{
+    bool	autoRoot = gc_rootsauto;
+    
+    gc_rootsauto = false;
+    
+    return autoRoot;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** NewtonScript code has run: back to the native that called it
+ *
+ * @param autoRoot	[in] what NewtGCAutoRootOff returned
+ * @param result	[in] the code's result, a root of that native if there
+ *					is one
+ *
+ * @return			なし
+ */
+
+void NewtGCAutoRootRestore(bool autoRoot, newtRefArg result)
+{
+    gc_rootsauto = autoRoot;
+    
+    if (gc_rootsauto)
+        NewtGCRoot(result);
 }
