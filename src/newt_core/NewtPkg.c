@@ -968,7 +968,11 @@ newtRef PkgReadObject(pkg_stream_t *pkg, uint32_t p_obj)
         return ret;
     
     // create an object based on its low 8 bit type
-    switch (obj & 0xff) {
+    // the 0x80 flag does not change what an object is: some package
+    // builders leave it set on maps and binaries, and such packages read as
+    // empty. Objects without the read-only flag 0x40 stay unread, as before
+    // (parts that are not NewtonScript objects at all).
+    switch (obj & 0x7f) {
         case 0x40: // binary object
             ret = PkgReadBinaryObject(pkg, p_obj);
             break;
