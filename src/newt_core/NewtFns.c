@@ -1781,6 +1781,11 @@ newtRef NcDiv(newtRefArg r1, newtRefArg r2)
     if (! NewtRefIsInteger(r2))
         return NewtThrow(kNErrNotAnInteger, r2);
     
+    // An integer divided by zero is evt.ex.div0, as on Newton OS (C's
+    // division by zero is undefined: 0 on ARM, a crash on x86).
+    if (NewtRefToInteger(r2) == 0)
+        return NcThrow(NSSYM(evt.ex.div0), NewtMakeInteger(kNErrDiv0));
+    
     return NewtMakeInteger(NewtRefToInteger(r1) / NewtRefToInteger(r2));
 }
 
@@ -1802,6 +1807,10 @@ newtRef NsMod(newtRefArg rcvr, newtRefArg r1, newtRefArg r2)
     
     if (! NewtRefIsInteger(r2))
         return NewtThrow(kNErrNotAnInteger, r2);
+    
+    // As div.
+    if (NewtRefToInteger(r2) == 0)
+        return NcThrow(NSSYM(evt.ex.div0), NewtMakeInteger(kNErrDiv0));
     
     return NewtMakeInteger(NewtRefToInteger(r1) % NewtRefToInteger(r2));
 }
