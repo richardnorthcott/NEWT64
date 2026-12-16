@@ -217,6 +217,24 @@ newtRef NcLookupSymbol(newtRefArg r, newtRefArg name)
 
 newtRef NsThrow(newtRefArg rcvr, newtRefArg name, newtRefArg data)
 {
+    // A name that is not a symbol matched no handler at all, not even
+    // |evt.ex|, so the exception ended the whole call.
+    if (! NewtRefIsSymbol(name))
+        return NewtThrow(kNErrNotASymbol, name);
+
+    // Throw checks its data as Newton OS does: any value for a
+    // type.ref exception, a string for evt.ex.msg, otherwise an error number.
+    if (! NewtHasSubclass(name, NSSYM0(type.ref)))
+    {
+        if (NewtHasSubclass(name, NSSYM0(evt.ex.msg)))
+        {
+            if (! NewtRefIsString(data))
+                return NewtThrow(kNErrNotAString, data);
+        }
+        else if (! NewtRefIsInteger(data))
+            return NewtThrow(kNErrNotAnInteger, data);
+    }
+
     NVMThrow(name, data);
     return kNewtRefNIL;
 }
