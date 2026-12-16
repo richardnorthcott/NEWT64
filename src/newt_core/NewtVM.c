@@ -4427,10 +4427,13 @@ newtRef NVMInterpret2(nps_syntax_node_t * stree, uint32_t numStree, newtErr * er
 
         uint32_t	depth = NewtGCRootDepth();
 
+        bool		transient = NewtSetTransientLiterals(true);
+
         NBCInit();
         // The top-level function an ordinary object, a root while it
         // runs, collected afterwards (a host evaluates source over and over)
         fn = NBCGenBC0(stree, numStree, true, false);
+        NewtSetTransientLiterals(transient);	// Its literals were transient
         NewtGCRoot(fn);
         NBCCleanup();
         NPSCleanup();
@@ -4487,7 +4490,12 @@ newtRef NVMInterpretFile(const char * path, newtErr * errP)
     newtRefVar	result = kNewtRefUnbind;
     newtErr	err;
 
-    err = NPSParseFile(path, &stree, &numStree);
+    // The source's literals are transient (NVMInterpret2)
+    {
+        bool	transient = NewtSetTransientLiterals(true);
+        err = NPSParseFile(path, &stree, &numStree);
+        NewtSetTransientLiterals(transient);
+    }
 
     if (err == kNErrNone)
         result = NVMInterpret2(stree, numStree, &err);
@@ -4515,7 +4523,12 @@ newtRef NVMInterpretStr(const char * s, newtErr * errP)
     newtRefVar	result = kNewtRefUnbind;
     newtErr	err;
 
-    err = NPSParseStr(s, &stree, &numStree);
+    // The source's literals are transient (NVMInterpret2)
+    {
+        bool	transient = NewtSetTransientLiterals(true);
+        err = NPSParseStr(s, &stree, &numStree);
+        NewtSetTransientLiterals(transient);
+    }
 
     if (err == kNErrNone)
         result = NVMInterpret2(stree, numStree, &err);

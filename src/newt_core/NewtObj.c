@@ -438,13 +438,47 @@ newtObjRef NewtObjMemAlloc(newtPool pool, uint32_t n, bool literal)
  * @return			オブジェクト
  */
 
+// Literals made now are transient (NewtSetTransientLiterals)
+static bool	gNewtTransientLiterals = false;
+
+/*------------------------------------------------------------------------*/
+/** While on, the literals made (but symbols) are transient: still
+ * literals, read-only unless made writable, but collected like other objects
+ * once nothing refers to them. NVMInterpretStr compiles a host's source so:
+ * its strings, quoted arrays and frames and nested functions go when nothing
+ * holds them, as its top-level function does (NBCGenBC0). A function the
+ * source stores in a global or a frame keeps its code through that reference.
+ *
+ * @param on		[in] whether literals made now are transient
+ *
+ * @return			the previous setting
+ */
+
+bool NewtSetTransientLiterals(bool on)
+{
+    bool	was = gNewtTransientLiterals;
+
+    gNewtTransientLiterals = on;
+    return was;
+}
+
+
 newtObjRef NewtObjAlloc(newtRefArg r, uint32_t n, uint16_t type, bool literal)
 {
     newtObjRef	obj;
-    
+
     obj = NewtObjMemAlloc(NEWT_POOL, n, literal);
     if (obj == NULL) return NULL;
-    
+
+    // A transient literal is chained with the objects the collector sweeps
+    if (literal && gNewtTransientLiterals && r != kNewtSymbolClass && NEWT_POOL != NULL && NEWT_POOL->literal == obj)
+    {
+        NEWT_POOL->literal = obj->header.nextp;
+        obj->header.nextp = NEWT_POOL->obj;
+        NEWT_POOL->obj = obj;
+        obj->header.flags |= kNewtObjTransient;
+    }
+
     obj->header.size = n;
     obj->header.flags |= type;
     
@@ -736,8 +770,10 @@ newtRef NewtMakeWritableLiteral(newtRefArg r)
         uint32_t	len = NewtObjSlotsLength(obj);
         uint32_t	i;
         
-        NewtGCAddWritableLiteral(obj);
-        
+        // (a transient one is marked through like other objects)
+        if ((obj->header.flags & kNewtObjTransient) == 0)
+            NewtGCAddWritableLiteral(obj);
+
         for (i = 0; i < len; i++)
             slots[i] = NewtMakeWritableLiteral(slots[i]);
     }

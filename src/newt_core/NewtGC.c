@@ -241,7 +241,9 @@ void NewtObjFree(newtPool pool, newtObjRef obj)
     
     if (NewtObjIsLiteral(obj))
     {
-        datasize = NewtAlign(sizeof(newtObj) + NewtObjSize(obj), 4);
+        // As NewtObjMemAlloc counted it (transient literals are freed)
+        uint32_t	n = NewtObjSize(obj);
+        datasize = NewtAlign(sizeof(newtObj) + (n < sizeof(uint8_t *) ? sizeof(uint8_t *) : n), 8);
     }
     else
     {
@@ -375,7 +377,7 @@ void NewtPoolSweep(newtPool pool, bool mark)
         {
             nextp = obj->header.nextp;
             
-            if (NewtObjIsLiteral(obj))
+            if (NewtObjIsPermanent(obj))
             {
                 NewtObjChain(&pool->literal, obj);
                 *prevp = nextp;
@@ -433,7 +435,8 @@ void NewtGCRefMark(newtRefArg r, bool mark)
         
         obj = NewtRefToPointer(r);
         
-        if (! NewtObjIsLiteral(obj) && NewtObjIsSweep(obj, mark))
+        // Transient literals are marked through (NewtSetTransientLiterals)
+        if (! NewtObjIsPermanent(obj) && NewtObjIsSweep(obj, mark))
         {
             if (mark)
                 obj->header.flags &= ~ (uint32_t)kNewtObjSweep;

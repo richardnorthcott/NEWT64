@@ -65,6 +65,7 @@ enum {
     
     kNewtObjLiteral		= 0x40,		///< リテラル
     kNewtObjWritable	= 0x1000,	///< a literal a script may change (NewtMakeWritableLiteral)
+    kNewtObjTransient	= 0x2000,	///< a literal of source the host evaluated, collected once unreferenced (NewtSetTransientLiterals)
     kNewtObjSweep		= 0x80,		///< ゴミ掃除（GC用）
     kNewtObjPrintRefOnce    = 0x0100,
     kNewtObjPrintRefMulti   = 0x0200,

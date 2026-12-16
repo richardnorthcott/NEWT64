@@ -57,6 +57,7 @@ uint16_t	NewtGetObjectType(newtObjRef obj, bool detail);
 
 uint32_t	NewtObjCalcDataSize(uint32_t n);
 newtObjRef	NewtObjAlloc(newtRefArg r, uint32_t n, uint16_t type, bool literal);
+bool		NewtSetTransientLiterals(bool on);
 newtObjRef	NewtObjResize(newtObjRef r, uint32_t n);
 void *		NewtObjData(newtObjRef obj);
 newtRef		NewtObjClone(newtRefArg r);
@@ -278,6 +279,8 @@ static inline bool
 NewtObjIsFrame(newtObjRef v)        { return NewtObjType(v) == 3; } ///< オブジェクトデータがフレームか？
 static inline bool
 NewtObjIsLiteral(newtObjRef v)      { return ((v->header.flags & kNewtObjLiteral) == kNewtObjLiteral); } ///< リテラルか？
+static inline bool
+NewtObjIsPermanent(newtObjRef v)    { return NewtObjIsLiteral(v) && (v->header.flags & kNewtObjTransient) == 0; } ///< a literal never collected
 static inline bool
 NewtObjIsSweep(newtObjRef v, bool mark) { return (((v->header.flags & kNewtObjSweep) == kNewtObjSweep) == mark); } ///< スウィープ対象か？
 static inline uint32_t
