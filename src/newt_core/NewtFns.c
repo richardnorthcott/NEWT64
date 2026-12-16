@@ -2250,7 +2250,10 @@ newtRef 	NsPerform(newtRefArg rcvr, newtRefArg frame, newtRefArg message, newtRe
 newtRef 	NsPerformIfDefined(newtRefArg rcvr, newtRefArg frame, newtRefArg message, newtRefArg params)
 {
     newtRef ary = NewtRefIsNIL(params) ? NewtMakeArray(kNewtRefUnbind, 0) : params;
-    return NcSendWithArgArray(frame, message, true, ary);
+    newtRef r = NcSendWithArgArray(frame, message, true, ary);
+    // A frame without the method answers nil, as on Newton OS (the send
+    // answers its internal unbound value then).
+    return r == kNewtRefUnbind ? kNewtRefNIL : r;
 }
 /*------------------------------------------------------------------------*/
 /** Send a message to a method in a frame by name with an array of parameters (proto inheritance only)
@@ -2281,7 +2284,10 @@ newtRef 	NsProtoPerform(newtRefArg rcvr, newtRefArg frame, newtRefArg message, n
 newtRef 	NsProtoPerformIfDefined(newtRefArg rcvr, newtRefArg frame, newtRefArg message, newtRefArg params)
 {
     newtRef ary = NewtRefIsNIL(params) ? NewtMakeArray(kNewtRefUnbind, 0) : params;
-    return NcSendProtoWithArgArray(frame, message, true, ary);
+    newtRef r = NcSendProtoWithArgArray(frame, message, true, ary);
+    // A frame without the method answers nil, as on Newton OS (the send
+    // answers its internal unbound value then).
+    return r == kNewtRefUnbind ? kNewtRefNIL : r;
 }
 
 #if 0
