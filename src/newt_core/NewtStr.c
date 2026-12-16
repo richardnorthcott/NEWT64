@@ -129,7 +129,9 @@ newtRef NewtParamStr(char * baseStr, size_t baseStrLen, newtRefArg paramStrArray
                 
                 r = NewtGetArraySlot(paramStrArray, (uint32_t)n);
                 
-                if (NewtRefIsNotNIL(r))
+                // An empty string counts as missing, as on Newton OS
+                // (a phone format's "^?2x^2|" leaves out an empty extension).
+                if (NewtRefIsNotNIL(r) && ! (NewtRefIsString(r) && NewtStringLength(r) == 0))
                 {
                     r = NewtParamStr(&baseStr[truePos], trueLen, paramStrArray, false);
                     NcStrCat(dstStr, r);
@@ -194,14 +196,14 @@ bool NewtBeginsWith(const char * str, const char * sub)
 
 bool NewtEndsWith(const char * str, const char * sub)
 {
-    size_t	st;
+    size_t	len = strlen(str);
+    size_t	sublen = strlen(sub);
     
-    st = strlen(str) - strlen(sub);
-    
-    if (st < 0)
+    // a suffix longer than the string read before it (the offset was unsigned)
+    if (len < sublen)
         return false;
     else
-        return (strcasecmp(str + st, sub) == 0);
+        return (strcasecmp(str + len - sublen, sub) == 0);
 }
 
 

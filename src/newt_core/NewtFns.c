@@ -456,6 +456,15 @@ newtRef NsRemoveSlot(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
 {
     newtObjRef	obj;
     
+    /* Only a frame or an array has slots; nil or another object used to
+       be dereferenced (a package's remove script crashed the interpreter).
+       As on Newton OS, an immediate is not a pointer and another object is
+       not a frame or array. */
+    if (! NewtRefIsPointer(frame))
+        return NewtThrow(kNErrObjectPointerOfNonPtr, frame);
+    if (! NewtRefIsFrameOrArray(frame))
+        return NewtThrow(kNErrNotAFrameOrArray, frame);
+
     obj = NewtRefToPointer(frame);
     NewtObjRemoveSlot(obj, slot);
     
@@ -530,13 +539,63 @@ newtRef NcGetPath(newtRefArg r, newtRefArg p)
 newtRef NcSetPath(newtRefArg r, newtRefArg p, newtRefArg v)
 {
     newtRefVar	slot;
-    newtRefVar	target;
+    newtRefVar	target = r;
     
-    target = NewtGetPath(r, p, &slot);
+    // The path is followed as Newton OS does when assigning: a frame
+    // that lacks an intermediate slot gets a new empty frame there
+    // (x.a.b := 1 makes x.a), a nil on the way fails the path, a
+    // non-object is not a pointer and an array index must be in range. It
+    // used to throw and then go on to set a slot of the failed lookup, and
+    // that second exception escaped every handler.
+    if (NcClassOf(p) == NSSYM0(pathExpr))
+    {
+        int32_t	len = NewtArrayLength(p) - 1;
+        int32_t	i;
+        
+        for (i = 0; i < len; i++)
+        {
+            newtRefVar	elem = NewtGetArraySlot(p, i);
+            newtRefVar	next;
+            
+            if (NewtRefIsNIL(target))
+                return NewtThrow(kNErrPathFailed, r);
+            if (! NewtRefIsPointer(target))
+                return NewtThrow(kNErrObjectPointerOfNonPtr, target);
+            if (NewtRefIsArray(target))
+            {
+                if (! NewtRefIsInteger(elem))
+                    return NewtThrow(kNErrNotAnInteger, elem);
+                if (NewtRefToInteger(elem) < 0 || NewtArrayLength(target) <= NewtRefToInteger(elem))
+                    return NewtThrow(kNErrOutOfBounds, target);
+                next = NewtGetArraySlot(target, (uint32_t)NewtRefToInteger(elem));
+            }
+            else if (NewtRefIsFrame(target))
+            {
+                next = NcProtoLookup(target, elem);
+                if (next == kNewtRefUnbind)
+                {
+                    if (NewtRefIsReadonly(target))
+                        return NewtThrow(kNErrObjectReadOnly, target);
+                    next = NcMakeFrame();
+                    NcSetSlot(target, elem, next);
+                }
+            }
+            else
+                return NewtThrow(kNErrNotAFrameOrArray, target);
+            target = next;
+        }
+        slot = NewtGetArraySlot(p, len);
+    }
+    else
+        slot = p;
     
-    if (target == kNewtRefUnbind)
-        NewtThrow(kNErrOutOfBounds, r);
-    
+    if (target != r)
+    {
+        if (NewtRefIsNIL(target))
+            return NewtThrow(kNErrPathFailed, r);
+        if (! NewtRefIsPointer(target))
+            return NewtThrow(kNErrObjectPointerOfNonPtr, target);
+    }
     if (NewtRefIsArray(target))
         return NcSetArraySlot(target, slot, v);
     else
@@ -559,6 +618,11 @@ newtRef NcARef(newtRefArg r, newtRefArg p)
 {
     if (! NewtRefIsInteger(p))
         return NewtThrow(kNErrNotAnInteger, p);
+    
+    // An array index out of range is an error, as on Newton OS; it read
+    // as an unbound value that leaked into scripts.
+    if (NewtRefIsArray(r) && (NewtRefToInteger(p) < 0 || NewtArrayLength(r) <= NewtRefToInteger(p)))
+        return NewtThrow(kNErrOutOfBounds, r);
     
     return NewtARef(r, (uint32_t)NewtRefToInteger(p));
 }
