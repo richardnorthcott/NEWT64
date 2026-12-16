@@ -631,10 +631,14 @@ newtRef NewtObjClone(newtRefArg r)
             {
                 newtRefVar	map;
                 
-                if (NewtRefIsLiteral(obj->as.map))
-                    map = obj->as.map;
-                else
-                    map = NcClone(obj->as.map);
+                // as on Newton OS, a clone shares the frame's map; the
+                // map is marked shared, so the first slot either frame adds
+                // or removes gives that frame a map of its own (so a foreach
+                // over a clone that removes its slots keeps naming the old
+                // map's slots)
+                map = obj->as.map;
+                if (! NewtRefIsLiteral(map))
+                    NewtMarkMapShared(map, true);
                 
                 newObj = NewtObjAlloc(map, size, type, false);
             }
@@ -3145,6 +3149,28 @@ newtRef NewtObjGetSlot(newtObjRef obj, newtRefArg slot)
  * @retval			false   ソートフラグが OFF
  */
 
+/// whether a map is shared by frames (kNewtMapShared)
+bool NewtMapIsShared(newtRefArg r)
+{
+    newtRefVar	klass = NcClassOf(r);
+
+    return NewtRefIsInteger(klass) && (NewtRefToInteger(klass) & kNewtMapShared) != 0;
+}
+
+/// marks a map shared or not, read-only or not (its flags are not script data)
+void NewtMarkMapShared(newtRefArg r, bool shared)
+{
+    newtObjRef	obj = NewtRefToPointer(r);
+    newtRefVar	klass;
+    int64_t	flags;
+
+    if (obj == NULL || NewtObjIsLiteral(obj)) return;
+    klass = obj->as.klass;
+    flags = NewtRefIsInteger(klass) ? NewtRefToInteger(klass) : 0;
+    flags = shared ? (flags | kNewtMapShared) : (flags & ~(int64_t)kNewtMapShared);
+    obj->as.klass = NewtMakeInteger(flags);
+}
+
 bool NewtMapIsSorted(newtRefArg r)
 {
     newtRefVar	klass;
@@ -3189,7 +3215,7 @@ newtRef NewtObjSetSlot(newtObjRef obj, newtRefArg slot, newtRefArg v)
     {
         uint32_t	len;
         
-        if (NewtRefIsLiteral(obj->as.map))
+        if (NewtRefIsLiteral(obj->as.map) || NewtMapIsShared(obj->as.map))	// shared
         {
             newtRefVar	map;
             
@@ -3356,11 +3382,13 @@ void NewtObjRemoveFrameSlot(newtObjRef obj, newtRefArg slot)
         if (mapIndex == -1)
         {
             obj->as.map = NewtDeeplyCloneMap(obj->as.map, NewtObjSlotsLength(obj));
+            NewtMarkMapShared(obj->as.map, false);	// its own
             mapIndex = NewtFindArrayIndex(obj->as.map, slot, 1);
         }
-        else if (NewtRefIsLiteral(obj->as.map))
+        else if (NewtRefIsLiteral(obj->as.map) || NewtMapIsShared(obj->as.map))	// shared
         {
             obj->as.map = NcClone(obj->as.map);
+            NewtMarkMapShared(obj->as.map, false);
         }
         
         NewtObjRemoveArraySlot(obj, i);

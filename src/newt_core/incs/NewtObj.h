@@ -65,6 +65,8 @@ newtRef		NewtPackLiteral(newtRefArg r);
 newtRef		NewtMakeWritableLiteral(newtRefArg r);
 
 bool		NewtRefIsLiteral(newtRefArg r);
+bool		NewtMapIsShared(newtRefArg r);
+void		NewtMarkMapShared(newtRefArg r, bool shared);
 bool		NewtRefIsSweep(newtRefArg r, bool mark);
 bool		NewtRefIsNIL(newtRefArg r);
 bool		NewtRefIsSymbol(newtRefArg r);

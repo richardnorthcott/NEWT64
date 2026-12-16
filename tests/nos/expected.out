@@ -265,4 +265,7 @@ GetGlobalVar missing => nil
 Upcase(char) => $A
 Downcase(char) => $q
 path from nil value => 'slides
+clone keeps slots apart => [nil, true, 1]
+clone remove apart => [1, 2, 1]
+foreach remove all own => 0
 PROBE-DONE

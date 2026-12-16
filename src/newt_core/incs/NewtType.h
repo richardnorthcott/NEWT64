@@ -78,6 +78,7 @@ enum {
 /// Newton Map Constant
 enum {
     kNewtMapSorted		= 0x01,		///< スロット
+    kNewtMapShared		= 0x02,		///< shared by frames (a clone's): a slot added or removed gives the frame a map of its own
     kNewtMapProto		= 0x04		///< プロト
 };
 

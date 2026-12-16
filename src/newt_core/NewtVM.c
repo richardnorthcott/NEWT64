@@ -1149,19 +1149,15 @@ newtRef iter_new(newtRefArg r, newtRefArg deeply)
 
     if (NewtRefIsFrame(r) && NewtRefIsNIL(deeply))
     {
-        // the slot names as they are now. As on Newton OS, a slot added
-        // or removed during the loop does not change the names it gives: a
-        // name past the first ones is nil.
-        uint32_t	n = NewtFrameLength(r);
-        newtRefVar	keys = NewtMakeArray(kNewtRefUnbind, n);
-
-        for (uint32_t i = 0; i < n; i++)
-        {
-            uint32_t	base = 0;
-            NewtSetArraySlot(keys, i, NewtGetMapIndex(NewtFrameMap(r), i, &base));
-        }
-
-        NewtSetArraySlot(iter, kIterMap, keys);
+        // the frame's map as it is now; each step names the slot at its
+        // position in this map. As on Newton OS, a slot removed from or added
+        // to a frame whose map is shared (a literal's) gives the frame a map
+        // of its own, so the loop goes on naming the slots of the old one (a
+        // name past them is nil); a frame with a map of its own changes it in
+        // place, so the loop names the slots as they are (a loop that removes
+        // every slot of a frame whose slots were added one by one removes
+        // them all; of a literal frame, about half).
+        NewtSetArraySlot(iter, kIterMap, NewtFrameMap(r));
     }
     else if (NewtRefIsFrame(r))
         NewtSetArraySlot(iter, kIterMap, NewtFrameMap(r));
@@ -1223,7 +1219,10 @@ void iter_next(newtRefArg iter)
             }
             else
             {
-                index = pos < (int32_t)NewtArrayLength(map) ? NewtGetArraySlot(map, pos) : kNewtRefNIL;
+                uint32_t	base = 0;
+
+                index = NewtGetMapIndex(map, pos, &base);	// the map's name at pos
+                if (index == kNewtRefUnbind) index = kNewtRefNIL;
                 value = NewtGetFrameSlot(obj, pos);
             }
         }
@@ -3219,8 +3218,13 @@ void is_make_frame(int16_t b)
     // instruction makes. A map read from a package is not
     // flagged literal, so adding a slot to one frame would lengthen it for
     // all the others: give each frame its own copy.
+    // The copy is shared (Newton OS shares a literal's map), so a
+    // slot added or removed gives the frame a map of its own.
     if (NewtRefIsPointer(map) && ! NewtRefIsLiteral(map))
+    {
         map = NcClone(map);
+        NewtMarkMapShared(map, true);
+    }
 
     // NewtonScript Bytecode Interpreter Specification:
     // The B field may contain a number less than the number of slots in the frame, in which
