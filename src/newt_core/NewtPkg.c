@@ -868,6 +868,14 @@ newtRef PkgReadArrayObject(pkg_stream_t *pkg, uint32_t p_obj)
     newtRef array, klass;
     
     klass = PkgReadRef(pkg, p_obj+8);
+    // An array whose class is an integer is a frame map (its flags). A
+    // package's maps may be flagged sorted, in the order of the compiler
+    // that built it; NEWT/0 searches and inserts into a sorted map by its
+    // own symbol order, so slots were not found and new values went to the
+    // wrong place (a frame made from such a map read its slots shifted).
+    // The flag only speeds lookups up: it is dropped.
+    if (NewtRefIsInteger(klass) && (NewtRefToInteger(klass) & kNewtMapSorted))
+        klass = NewtMakeInteger(NewtRefToInteger(klass) & ~(int64_t)kNewtMapSorted);
     array = NewtMakeArray(klass, num_slots);
     
     if (NewtRefIsNotNIL(array)) {
