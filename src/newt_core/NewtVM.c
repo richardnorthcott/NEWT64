@@ -2953,6 +2953,13 @@ void is_make_frame(int16_t b)
     map = stk_pop();
     mapLength = NewtLength(map) - 1;
 
+    // The map is a literal of the function, shared by every frame this
+    // instruction makes. A map read from a package is not
+    // flagged literal, so adding a slot to one frame would lengthen it for
+    // all the others: give each frame its own copy.
+    if (NewtRefIsPointer(map) && ! NewtRefIsLiteral(map))
+        map = NcClone(map);
+
     // NewtonScript Bytecode Interpreter Specification:
     // The B field may contain a number less than the number of slots in the frame, in which
     // case the remaining slots at the end of the frame are set to nil.

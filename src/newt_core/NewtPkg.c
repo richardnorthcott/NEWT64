@@ -891,13 +891,45 @@ newtRef PkgReadArrayObject(pkg_stream_t *pkg, uint32_t p_obj)
  *
  * @retval	Newt object version of package Frame
  */
+/*------------------------------------------------------------------------*/
+/** Read the map a ref points to as a literal (read-only) map.
+ *
+ * A package's frames share their maps. A frame whose map is literal
+ * copies it before a slot is added or removed; with a plain array, adding a
+ * slot to one frame lengthened the map of every frame sharing it, which then
+ * read past its own slots. The supermap is made literal first, so frames
+ * that use it directly keep sharing it.
+ *
+ * @param pkg		[inout] the package
+ * @param p_ref		[in] offset to the ref relative to package start
+ *
+ * @retval	the map
+ */
+static newtRef PkgReadLiteralMap(pkg_stream_t *pkg, uint32_t p_ref)
+{
+    uint32_t ref = PkgReadU32(pkg->data + p_ref);
+    newtRef map = PkgReadRef(pkg, p_ref);
+    uint32_t p_map;
+
+    if ((ref & 3) != 1 || ! NewtRefIsArray(map) || NewtRefIsLiteral(map))
+        return map;
+
+    p_map = ref & ~3;
+    if (0 < NewtLength(map))
+        NewtSetArraySlot(map, 0, PkgReadLiteralMap(pkg, p_map + 12));
+
+    map = NewtPackLiteral(map);
+    PkgPartSetInstance(pkg, p_map, map);
+    return map;
+}
+
 newtRef PkgReadFrameObject(pkg_stream_t *pkg, uint32_t p_obj)
 {
     uint32_t size = PkgReadU32(pkg->data + p_obj) >> 8;
     uint32_t i, num_slots = size/4 - 3;
     newtRef frame = kNewtRefNIL, map;
     
-    map = PkgReadRef(pkg, p_obj+8);
+    map = PkgReadLiteralMap(pkg, p_obj+8);
     
     frame = NewtMakeFrame(map, num_slots);
 
