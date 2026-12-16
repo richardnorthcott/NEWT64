@@ -145,6 +145,8 @@ newtRef		NcLessOrEqual(newtRefArg r1, newtRefArg r2);			// bytecode
 newtRef		NsCurrentException(newtRefArg rcvr);
 newtRef		NsMakeRegex(newtRefArg rcvr, newtRefArg pattern, newtRefArg opt);
 
+newtRef		NcScriptSetClass(newtRefArg r, newtRefArg c);
+newtRef		NcScriptLength(newtRefArg r);
 newtRef 	NsApply(newtRefArg rcvr, newtRefArg func, newtRefArg params);
 newtRef 	NsPerform(newtRefArg rcvr, newtRefArg frame, newtRefArg message, newtRefArg params);
 newtRef 	NsPerformIfDefined(newtRefArg rcvr, newtRefArg frame, newtRefArg message, newtRefArg params);

@@ -2597,7 +2597,7 @@ void fn_length(void)
     newtRefVar	x;
 
     x = stk_pop();
-    stk_push(NcLength(x));
+    stk_push(NcScriptLength(x));	// Strings count Newton OS bytes
 }
 
 
@@ -2630,7 +2630,7 @@ void fn_set_class(void)
     a2 = stk_pop();
     a1 = stk_pop();
 
-    stk_push(NcSetClass(a1, a2));
+    stk_push(NcScriptSetClass(a1, a2));	// Strings change form
 }
 
 

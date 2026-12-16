@@ -280,13 +280,51 @@ static uint8_t * NOSBinary(newtRefArg r, uint32_t * length, int writable, newtRe
     return NewtRefToBinary(r);
 }
 
+// The bytes the Extract and Stuff functions work on. A string's are
+// the ones Newton OS keeps (UTF-16BE characters and a two-byte terminator,
+// see NewtStrBytesCopy): they are copied out, and written back as characters
+// when a Stuff function changed them. Like Newton OS, a bad object or an
+// offset out of range throws evt.ex.fr with error -48210.
+typedef struct {
+    newtRefVar ref;
+    uint8_t * p;
+    uint32_t length;
+    int string;
+} NOSByteView;
+
+static int NOSViewOpen(newtRefArg r, int writable, NOSByteView * v, newtRefVar * error)
+{
+    v->ref = r; v->p = NULL; v->length = 0; v->string = 0;
+    if (!NewtRefIsBinary(r)) { *error = NewtThrowError(kNErrBadArgs); return 0; }
+    if (writable && NewtRefIsReadonly(r)) { *error = NewtThrow(kNErrObjectReadOnly, r); return 0; }
+    if (NewtRefIsString(r)) {
+        v->string = 1;
+        v->p = NewtStrBytesCopy(r, &v->length);
+        if (!v->p) { *error = NewtThrow0(kNErrOutOfObjectMemory); return 0; }
+    } else {
+        v->p = NewtRefToBinary(r);
+        v->length = NewtBinaryLength(r);
+    }
+    return 1;
+}
+
+static void NOSViewClose(NOSByteView * v, int changed)
+{
+    if (!v->string) return;
+    if (changed) NewtStrSetBytes(v->ref, v->p, v->length);
+    free(v->p);
+    v->p = NULL;
+}
+
+// Opens r's bytes as view_ and points p at the count bytes from off; returns
+// the exception when r is not a binary or the range is outside it.
 #define BINARY_RANGE(r, off, count, writable) \
-    uint32_t len_; newtRefVar err_ = NIL; int64_t at_; \
-    uint8_t * p = NOSBinary(r, &len_, writable, &err_); \
-    if (!p) return err_; \
-    if (!NOSIndex(off, &at_)) return NewtThrow(kNErrNotAnInteger, off); \
-    if (at_ < 0 || at_ + (int64_t)(count) > (int64_t)len_) return NewtErrOutOfBounds(r, (int32_t)at_); \
-    p += at_
+    NOSByteView view_; newtRefVar err_ = NIL; int64_t at_; \
+    if (!NOSViewOpen(r, writable, &view_, &err_)) return err_; \
+    if (!NOSIndex(off, &at_) || at_ < 0 || at_ + (int64_t)(count) > (int64_t)view_.length) \
+        { NOSViewClose(&view_, 0); return NewtThrowError(kNErrBadArgs); } \
+    uint32_t len_ = view_.length; (void)len_; \
+    uint8_t * p = view_.p + at_
 
 static uint32_t NOSCharArg(newtRefArg r, int * ok)
 {
@@ -302,20 +340,25 @@ static uint32_t NOSCharArg(newtRefArg r, int * ok)
 static newtRef NsExtractChar(newtRefArg rcvr, newtRefArg r, newtRefArg off)
 {
     BINARY_RANGE(r, off, 1, 0);
-    return NewtMakeCharacter(NOSFromMacRoman(p[0]));
+    uint32_t c = NOSFromMacRoman(p[0]);
+    NOSViewClose(&view_, 0);
+    return NewtMakeCharacter(c);
 }
 
 static newtRef NsExtractUniChar(newtRefArg rcvr, newtRefArg r, newtRefArg off)
 {
     BINARY_RANGE(r, off, 2, 0);
-    return NewtMakeCharacter((uint32_t)(p[0] << 8 | p[1]));
+    uint32_t c = (uint32_t)(p[0] << 8 | p[1]);
+    NOSViewClose(&view_, 0);
+    return NewtMakeCharacter(c);
 }
 
 static newtRef NsExtractLong(newtRefArg rcvr, newtRefArg r, newtRefArg off)
 {
     BINARY_RANGE(r, off, 4, 0);
     int32_t v = (int32_t)((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]);
-    if (v < kMinInt30 || v > kMaxInt30) return NewtThrow(kNErrLongOutOfRange, r);
+    NOSViewClose(&view_, 0);
+    if (v < kMinInt30 || v > kMaxInt30) return NewtThrowError(kNErrLongOutOfRange);
     return NewtMakeInteger(v);
 }
 
@@ -324,6 +367,7 @@ static newtRef NsExtractXLong(newtRefArg rcvr, newtRefArg r, newtRefArg off)
 {
     BINARY_RANGE(r, off, 4, 0);
     uint32_t v = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    NOSViewClose(&view_, 0);
     return NewtMakeInteger(v >> 3);
 }
 
@@ -331,9 +375,13 @@ static newtRef NsExtractBytes(newtRefArg rcvr, newtRefArg r, newtRefArg off, new
 {
     int64_t n;
     if (!NOSIndex(count, &n) || n < 0) return NewtThrow(kNErrNotAnInteger, count);
-    if (!NewtRefIsSymbol(klass)) return NewtThrow(kNErrNotASymbol, klass);
+    if (!NewtRefIsSymbol(klass)) return NewtThrowError(kNErrBadArgs);
     BINARY_RANGE(r, off, n, 0);
-    return NewtMakeBinary(klass, p, (uint32_t)n, false);
+    newtRefVar b = NewtMakeBinary(klass, p, (uint32_t)n, false);
+    // Bytes taken as a string are Newton OS string bytes.
+    if (NewtRefIsString(b)) { NewtStrSetBytes(b, p, (uint32_t)n); }
+    NOSViewClose(&view_, 0);
+    return b;
 }
 
 static newtRef NOSMacRomanString(const uint8_t * p, size_t n)
@@ -352,15 +400,19 @@ static newtRef NsExtractCString(newtRefArg rcvr, newtRefArg r, newtRefArg off)
     BINARY_RANGE(r, off, 0, 0);
     size_t n = 0, room = len_ - (size_t)at_;
     while (n < room && p[n]) n++;
-    return NOSMacRomanString(p, n);
+    newtRefVar result = NOSMacRomanString(p, n);
+    NOSViewClose(&view_, 0);
+    return result;
 }
 
 static newtRef NsExtractPString(newtRefArg rcvr, newtRefArg r, newtRefArg off)
 {
     BINARY_RANGE(r, off, 1, 0);
     size_t n = p[0];
-    if ((size_t)at_ + 1 + n > len_) return NewtErrOutOfBounds(r, (int32_t)(at_ + 1 + n));
-    return NOSMacRomanString(p + 1, n);
+    if ((size_t)at_ + 1 + n > len_) { NOSViewClose(&view_, 0); return NewtThrowError(kNErrBadArgs); }
+    newtRefVar result = NOSMacRomanString(p + 1, n);
+    NOSViewClose(&view_, 0);
+    return result;
 }
 
 static newtRef NsStuffByte(newtRefArg rcvr, newtRefArg r, newtRefArg off, newtRefArg v)
@@ -368,6 +420,7 @@ static newtRef NsStuffByte(newtRefArg rcvr, newtRefArg r, newtRefArg off, newtRe
     if (!NewtRefIsInteger(v)) return NewtThrow(kNErrNotAnInteger, v);
     BINARY_RANGE(r, off, 1, 1);
     p[0] = (uint8_t)NewtRefToInteger(v);
+    NOSViewClose(&view_, 1);
     return NIL;
 }
 
@@ -377,6 +430,7 @@ static newtRef NsStuffWord(newtRefArg rcvr, newtRefArg r, newtRefArg off, newtRe
     BINARY_RANGE(r, off, 2, 1);
     uint32_t w = (uint32_t)NewtRefToInteger(v);
     p[0] = (uint8_t)(w >> 8); p[1] = (uint8_t)w;
+    NOSViewClose(&view_, 1);
     return NIL;
 }
 
@@ -386,6 +440,7 @@ static newtRef NsStuffLong(newtRefArg rcvr, newtRefArg r, newtRefArg off, newtRe
     BINARY_RANGE(r, off, 4, 1);
     uint32_t w = (uint32_t)NewtRefToInteger(v);
     p[0] = (uint8_t)(w >> 24); p[1] = (uint8_t)(w >> 16); p[2] = (uint8_t)(w >> 8); p[3] = (uint8_t)w;
+    NOSViewClose(&view_, 1);
     return NIL;
 }
 
@@ -396,6 +451,7 @@ static newtRef NsStuffChar(newtRefArg rcvr, newtRefArg r, newtRefArg off, newtRe
     if (!ok) return NewtThrow(kNErrNotACharacter, v);
     BINARY_RANGE(r, off, 1, 1);
     p[0] = NewtRefIsInteger(v) ? (uint8_t)c : NOSToMacRoman(c);
+    NOSViewClose(&view_, 1);
     return NIL;
 }
 
@@ -406,6 +462,7 @@ static newtRef NsStuffUniChar(newtRefArg rcvr, newtRefArg r, newtRefArg off, new
     if (!ok) return NewtThrow(kNErrNotACharacter, v);
     BINARY_RANGE(r, off, 2, 1);
     p[0] = (uint8_t)(c >> 8); p[1] = (uint8_t)c;
+    NOSViewClose(&view_, 1);
     return NIL;
 }
 
@@ -428,18 +485,19 @@ static newtRef NsStuffPString(newtRefArg rcvr, newtRefArg r, newtRefArg off, new
 static newtRef NOSStuffStringChecked(newtRefArg r, newtRefArg off, newtRefArg s, int pascal)
 {
     if (!NewtRefIsString(s)) return NewtThrow(kNErrNotAString, s);
-    uint32_t length; newtRefVar error = NIL; int64_t at;
-    if (!NOSBinary(r, &length, 1, &error)) return error;
-    if (!NOSIndex(off, &at)) return NewtThrow(kNErrNotAnInteger, off);
+    NOSByteView view; newtRefVar error = NIL; int64_t at;
+    if (!NOSViewOpen(r, 1, &view, &error)) return error;
+    if (!NOSIndex(off, &at)) { NOSViewClose(&view, 0); return NewtThrow(kNErrNotAnInteger, off); }
     size_t n;
     uint8_t * bytes = NOSMacRomanBytes(s, &n);
-    if (!bytes) return NewtThrow0(kNErrOutOfObjectMemory);
+    if (!bytes) { NOSViewClose(&view, 0); return NewtThrow0(kNErrOutOfObjectMemory); }
     if (pascal && n > 255) n = 255;
-    if (at < 0 || at + (int64_t)n + 1 > (int64_t)length) { free(bytes); return NewtErrOutOfBounds(r, (int32_t)at); }
-    uint8_t * p = NewtRefToBinary(r) + at;
+    if (at < 0 || at + (int64_t)n + 1 > (int64_t)view.length) { free(bytes); NOSViewClose(&view, 0); return NewtThrowError(kNErrBadArgs); }
+    uint8_t * p = view.p + at;
     if (pascal) { p[0] = (uint8_t)n; memcpy(p + 1, bytes, n); }
     else { memcpy(p, bytes, n); p[n] = 0; }
     free(bytes);
+    NOSViewClose(&view, 1);
     return NIL;
 }
 
@@ -452,6 +510,15 @@ static const uint8_t * NOSBytes(newtRefArg r, size_t * n)
 
 static newtRef NsBinEqual(newtRefArg rcvr, newtRefArg a, newtRefArg b)
 {
+    // A string against another binary compares Newton OS string bytes.
+    if (NewtRefIsString(a) != NewtRefIsString(b) && NewtRefIsBinary(a) && NewtRefIsBinary(b)) {
+        NOSByteView va, vb; newtRefVar error = NIL;
+        if (!NOSViewOpen(a, 0, &va, &error)) return error;
+        if (!NOSViewOpen(b, 0, &vb, &error)) { NOSViewClose(&va, 0); return error; }
+        int same = va.length == vb.length && memcmp(va.p, vb.p, va.length) == 0;
+        NOSViewClose(&va, 0); NOSViewClose(&vb, 0);
+        return BOOLREF(same);
+    }
     size_t na, nb;
     const uint8_t * pa = NOSBytes(a, &na), * pb = NOSBytes(b, &nb);
     if (!pa) return NewtThrow(kNErrNotABinaryObject, a);
@@ -507,6 +574,30 @@ static newtRef NsBinaryMunger(newtRefArg rcvr, newtRefArg dst, newtRefArg ds, ne
                               newtRefArg src, newtRefArg ss, newtRefArg sc)
 {
     uint32_t length; newtRefVar error = NIL;
+    if (NewtRefIsString(dst) || NewtRefIsString(src)) {
+        // A string on either side is munged as Newton OS string bytes,
+        // in plain binaries made for the purpose.
+        NOSByteView dv, sv;
+        if (!NOSViewOpen(dst, 1, &dv, &error)) return error;
+        newtRefVar d = NewtMakeBinary(NSSYM(binary), dv.p, dv.length, false), from = src;
+        if (NewtRefIsString(src)) {
+            if (!NOSViewOpen(src, 0, &sv, &error)) { NOSViewClose(&dv, 0); return error; }
+            from = NewtMakeBinary(NSSYM(binary), sv.p, sv.length, false);
+            NOSViewClose(&sv, 0);
+        }
+        newtRefVar r = NOSMunge(d, ds, dc, from, ss, sc, 0);
+        if (r == d) {
+            if (dv.string) {
+                NewtStrSetBytes(dst, NewtRefToBinary(d), NewtBinaryLength(d));
+            } else {
+                NewtBinarySetLength(dst, NewtBinaryLength(d));
+                memcpy(NewtRefToBinary(dst), NewtRefToBinary(d), NewtBinaryLength(d));
+            }
+            r = dst;
+        }
+        NOSViewClose(&dv, 0);
+        return r;
+    }
     if (!NOSBinary(dst, &length, 1, &error)) return error;
     return NOSMunge(dst, ds, dc, src, ss, sc, 0);
 }

@@ -115,6 +115,7 @@ newtRef		NewtMakeAddress(void * addr);
 
 newtRef		NewtThrow0(int32_t err); 
 newtRef		NewtThrow(int32_t err, newtRefArg value); 
+newtRef		NewtThrowError(int32_t err);	// {name, error} as Newton OS's own natives throw
 newtRef		NewtThrowSymbol(int32_t err, newtRefArg symbol); 
 newtRef		NewtErrOutOfBounds(newtRefArg value, int32_t index);
 void		NewtErrMessage(int32_t err);

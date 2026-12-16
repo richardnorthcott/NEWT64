@@ -699,3 +699,157 @@ newtRef NsEndsWith(newtRefArg rcvr, newtRefArg str, newtRefArg sub)
     
     return NewtMakeBoolean(result);
 }
+
+
+#if 0
+#pragma mark -
+#endif
+/*------------------------------------------------------------------------*/
+// Strings as byte buffers.
+//
+// Newton OS keeps a string as UTF-16BE code units followed by a two-byte
+// null, and scripts use that layout: Length is the byte count, ExtractWord
+// reads a character, StuffLong writes two, SetClass turns bytes into a
+// string. NEWT keeps strings as UTF-8, so these functions give and take the
+// Newton OS bytes and convert. A null character inside a string is kept as
+// the two bytes C0 80, so that the C string still ends at the real end; a
+// lone surrogate is kept in its three-byte form.
+//
+// The last code unit of a byte buffer is the terminator's place: Newton OS
+// counts a string's characters as (bytes / 2) - 1 whatever it holds, so a
+// buffer becomes the units before it.
+
+// The next UTF-16 unit of the UTF-8 text at s (n bytes left), and how many
+// bytes it used. A four-byte sequence gives two units; *second gets the low
+// surrogate (0 otherwise). Bytes that are not UTF-8 stand for themselves.
+static uint32_t NewtStrNextUnits(const uint8_t * s, uint32_t n, uint32_t * unit, uint32_t * second)
+{
+    uint32_t c = s[0];
+    *second = 0;
+    if (c < 0x80 || n < 2 || (s[1] & 0xC0) != 0x80) { *unit = c; return 1; }
+    if (c < 0xE0) { *unit = ((c & 0x1F) << 6) | (s[1] & 0x3F); return 2; }
+    if (n < 3 || (s[2] & 0xC0) != 0x80) { *unit = c; return 1; }
+    if (c < 0xF0) { *unit = ((c & 0x0F) << 12) | ((uint32_t)(s[1] & 0x3F) << 6) | (s[2] & 0x3F); return 3; }
+    if (n < 4 || (s[3] & 0xC0) != 0x80) { *unit = c; return 1; }
+    uint32_t cp = ((c & 0x07) << 18) | ((uint32_t)(s[1] & 0x3F) << 12) | ((uint32_t)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);
+    if (cp < 0x10000 || cp > 0x10FFFF) { *unit = c; return 1; }
+    cp -= 0x10000;
+    *unit = 0xD800 + (cp >> 10);
+    *second = 0xDC00 + (cp & 0x3FF);
+    return 4;
+}
+
+/** The string's length in bytes as Newton OS stores it: two per UTF-16
+ * code unit, and two for the terminator. */
+uint32_t NewtStrBytesLength(newtRefArg str)
+{
+    const uint8_t * s = (const uint8_t *)NewtRefToString(str);
+    uint32_t n = (uint32_t)strlen((const char *)s), units = 0;
+
+    for (uint32_t i = 0; i < n; )
+    {
+        uint32_t u, low;
+        i += NewtStrNextUnits(s + i, n - i, &u, &low);
+        units += low ? 2 : 1;
+    }
+
+    return (units + 1) * 2;
+}
+
+/** The string's bytes as Newton OS stores them, in a buffer the caller
+ * frees; *length gets their count (NewtStrBytesLength). */
+uint8_t * NewtStrBytesCopy(newtRefArg str, uint32_t * length)
+{
+    const uint8_t * s = (const uint8_t *)NewtRefToString(str);
+    uint32_t n = (uint32_t)strlen((const char *)s), k = 0;
+    uint8_t * out = malloc((size_t)n * 2 + 2);
+
+    if (out == NULL) { *length = 0; return NULL; }
+
+    for (uint32_t i = 0; i < n; )
+    {
+        uint32_t u, low;
+        i += NewtStrNextUnits(s + i, n - i, &u, &low);
+        out[k++] = (uint8_t)(u >> 8); out[k++] = (uint8_t)u;
+        if (low) { out[k++] = (uint8_t)(low >> 8); out[k++] = (uint8_t)low; }
+    }
+
+    out[k++] = 0; out[k++] = 0;
+    *length = k;
+    return out;
+}
+
+// The UTF-8 form of Newton OS string bytes (a terminated C string the caller
+// frees); *n gets its length.
+static char * NewtStrUtf8FromBytes(const uint8_t * b, uint32_t length, uint32_t * n)
+{
+    uint32_t units = length / 2;
+    char * out = malloc((size_t)units * 3 + 1);
+    uint32_t k = 0;
+
+    if (out == NULL) return NULL;
+
+    // the last unit is the terminator's place
+    for (uint32_t i = 0; i + 1 < units; i++)
+    {
+        uint32_t u = (uint32_t)b[i * 2] << 8 | b[i * 2 + 1];
+        uint32_t next = i + 2 < units ? ((uint32_t)b[i * 2 + 2] << 8 | b[i * 2 + 3]) : 0;
+
+        if (u >= 0xD800 && u < 0xDC00 && next >= 0xDC00 && next < 0xE000)
+        {
+            uint32_t cp = 0x10000 + ((u - 0xD800) << 10) + (next - 0xDC00);
+            out[k++] = (char)(0xF0 | (cp >> 18));
+            out[k++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            out[k++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[k++] = (char)(0x80 | (cp & 0x3F));
+            i++;
+        }
+        else if (u == 0)
+        {
+            out[k++] = (char)0xC0; out[k++] = (char)0x80;
+        }
+        else if (u < 0x80)
+            out[k++] = (char)u;
+        else if (u < 0x800)
+        {
+            out[k++] = (char)(0xC0 | (u >> 6));
+            out[k++] = (char)(0x80 | (u & 0x3F));
+        }
+        else
+        {
+            out[k++] = (char)(0xE0 | (u >> 12));
+            out[k++] = (char)(0x80 | ((u >> 6) & 0x3F));
+            out[k++] = (char)(0x80 | (u & 0x3F));
+        }
+    }
+
+    out[k] = 0;
+    *n = k;
+    return out;
+}
+
+/** Replaces the string's characters with those that Newton OS string bytes
+ * hold. */
+void NewtStrSetBytes(newtRefArg str, const uint8_t * bytes, uint32_t length)
+{
+    uint32_t n;
+    char * utf8 = NewtStrUtf8FromBytes(bytes, length, &n);
+
+    if (utf8 == NULL) { NewtThrow0(kNErrOutOfObjectMemory); return; }
+    NewtStringSetLength(str, n);
+    memcpy(NewtRefToString(str), utf8, n + 1);
+    free(utf8);
+}
+
+/** A new string of class klass from Newton OS string bytes. */
+newtRef NewtStrFromBytes(newtRefArg klass, const uint8_t * bytes, uint32_t length)
+{
+    uint32_t n;
+    char * utf8 = NewtStrUtf8FromBytes(bytes, length, &n);
+    newtRefVar r;
+
+    if (utf8 == NULL) return NewtThrow0(kNErrOutOfObjectMemory);
+    r = NewtMakeBinary(klass, (uint8_t *)utf8, n + 1, false);
+    free(utf8);
+    return r;
+}

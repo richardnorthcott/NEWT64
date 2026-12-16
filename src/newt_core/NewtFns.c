@@ -23,6 +23,7 @@
 #include "NewtVM.h"
 #include "NewtBC.h"
 #include "NewtPrint.h"
+#include "NewtStr.h"
 
 
 /* 関数プロトタイプ */
@@ -375,8 +376,29 @@ newtRef NsSetLength(newtRefArg rcvr, newtRefArg r, newtRefArg len)
     switch (NewtGetRefType(r, true))
     {
         case kNewtBinary:
-        case kNewtString:
             NewtBinarySetLength(r, (uint32_t)n);
+            break;
+
+        case kNewtString:
+            {
+                // A string's length is that of its Newton OS bytes
+                // (two per character and a terminator); new bytes are zero.
+                uint32_t	have;
+                uint8_t *	bytes = NewtStrBytesCopy(r, &have);
+                uint8_t *	sized = bytes && n >= 0 ? realloc(bytes, (size_t)n + 1) : NULL;
+
+                if (sized == NULL)
+                {
+                    free(bytes);
+                    return NewtThrow0(kNErrOutOfObjectMemory);
+                }
+
+                if ((uint32_t)n > have)
+                    memset(sized + have, 0, (size_t)n - have);
+
+                NewtStrSetBytes(r, sized, (uint32_t)n);
+                free(sized);
+            }
             break;
             
         case kNewtArray:
@@ -962,6 +984,73 @@ newtRef NcClassOf(newtRefArg r)
  * @retval			NIL			クラスシンボルをセットできなかった場合
  */
 
+/*------------------------------------------------------------------------*/
+/** SetClass as scripts see it. Newton OS strings are UTF-16BE bytes,
+ * so a binary that becomes a string has its bytes read as characters, and a
+ * string that becomes another binary gets the bytes Newton OS keeps.
+ *
+ * @param r			[in] object
+ * @param c			[in] class
+ *
+ * @return			the object
+ */
+
+newtRef NcScriptSetClass(newtRefArg r, newtRefArg c)
+{
+    if (NewtRefIsBinary(r) && ! NewtRefIsSymbol(r))
+    {
+        bool		was = NewtRefIsString(r);
+        uint32_t	n;
+        uint8_t *	bytes;
+
+        if (was)
+            bytes = NewtStrBytesCopy(r, &n);
+        else
+        {
+            n = NewtBinaryLength(r);
+            bytes = malloc((size_t)n + 1);
+            if (bytes) memcpy(bytes, NewtRefToBinary(r), n);
+        }
+
+        if (bytes == NULL)
+            return NewtThrow0(kNErrOutOfObjectMemory);
+
+        NcSetClass(r, c);
+
+        if (! was && NewtRefIsString(r))
+            NewtStrSetBytes(r, bytes, n);
+        else if (was && ! NewtRefIsString(r))
+        {
+            NewtBinarySetLength(r, n);
+            memcpy(NewtRefToBinary(r), bytes, n);
+        }
+
+        free(bytes);
+        return r;
+    }
+
+    return NcSetClass(r, c);
+}
+
+
+/*------------------------------------------------------------------------*/
+/** Length as scripts see it: a string's is the byte count Newton OS
+ * keeps (two per character and two for the terminator).
+ *
+ * @param r			[in] object
+ *
+ * @return			length
+ */
+
+newtRef NcScriptLength(newtRefArg r)
+{
+    if (NewtRefIsString(r))
+        return NewtMakeInteger(NewtStrBytesLength(r));
+
+    return NcLength(r);
+}
+
+
 newtRef NcSetClass(newtRefArg r, newtRefArg c)
 {
     if (NewtRefIsPointer(r))
@@ -1497,7 +1586,22 @@ newtRef NsMakeBinary(newtRefArg rcvr, newtRefArg length, newtRefArg klass)
     if (! NewtRefIsInteger(length))
         return NewtThrow(kNErrNotAnInteger, length);
     
-    return NewtMakeBinary(klass, NULL, (int)NewtRefToInteger(length), false);
+    newtRefVar	r = NewtMakeBinary(klass, NULL, (int)NewtRefToInteger(length), false);
+
+    // Zero bytes in a string are null characters, as on Newton OS.
+    if (NewtRefIsString(r))
+    {
+        uint32_t	n = NewtBinaryLength(r);
+        uint8_t *	zeros = calloc((size_t)n + 1, 1);
+
+        if (zeros == NULL)
+            return NewtThrow0(kNErrOutOfObjectMemory);
+
+        NewtStrSetBytes(r, zeros, n);
+        free(zeros);
+    }
+
+    return r;
 }
 
 
@@ -2346,37 +2450,51 @@ newtRef NsGetEnv(newtRefArg rcvr, newtRefArg r)
  * @return			符号付きの1バイト
  */
 
+// Count bytes of r from offset, as an unsigned big-endian number. A
+// string's bytes are those Newton OS keeps (UTF-16BE and a terminator). Like
+// Newton OS, a bad object or a range outside it throws evt.ex.fr -48210 (it
+// answered an unbound value).
+static newtRef NewtExtractBytesValue(newtRefArg r, newtRefArg offset, uint32_t count)
+{
+    if (! NewtRefIsBinary(r) || ! NewtRefIsInteger(offset))
+        return NewtThrowError(kNErrBadArgs);
+
+    int64_t		at = NewtRefToInteger(offset);
+    uint32_t	len;
+    uint8_t *	copy = NULL;
+    const uint8_t *	data;
+
+    if (NewtRefIsString(r))
+        data = copy = NewtStrBytesCopy(r, &len);
+    else
+    {
+        data = NewtRefToBinary(r);
+        len = NewtBinaryLength(r);
+    }
+
+    if (data == NULL || at < 0 || at + count > len)
+    {
+        free(copy);
+        return NewtThrowError(kNErrBadArgs);
+    }
+
+    uint32_t	value = 0;
+
+    for (uint32_t i = 0; i < count; i++)
+        value = value << 8 | data[at + i];
+
+    free(copy);
+    return NewtMakeInteger(value);
+}
+
 newtRef NsExtractByte(newtRefArg rcvr, newtRefArg r, newtRefArg offset)
 {
-    if (! NewtRefIsBinary(r))
-        return NewtThrow(kNErrNotABinaryObject, r);
-    
-    if (! NewtRefIsInteger(offset))
-        return NewtThrow(kNErrNotAnInteger, offset);
-    
-    return NewtGetBinarySlot(r, (uint32_t)NewtRefToInteger(offset));
+    return NewtExtractBytesValue(r, offset, 1);
 }
 
 newtRef NsExtractWord(newtRefArg rcvr, newtRefArg r, newtRefArg offset)
 {
-    if (! NewtRefIsBinary(r))
-        return NewtThrow(kNErrNotABinaryObject, r);
-    
-    if (! NewtRefIsInteger(offset))
-        return NewtThrow(kNErrNotAnInteger, offset);
-    
-    uint32_t len = NewtBinaryLength(r);
-    uint32_t p = (uint32_t)NewtRefToInteger(offset);
-    
-    if (p < len && p + 1 < len)
-    {
-        uint8_t *	data = NewtRefToBinary(r);
-        uint32_t value = (data[p] << 8) | (data[p+1]);
-        return NewtMakeInteger(value);
-    }
-    
-    return kNewtRefUnbind;
-    
+    return NewtExtractBytesValue(r, offset, 2);
 }
 
 newtRef NsRef(newtRefArg rcvr, newtRefArg integer)

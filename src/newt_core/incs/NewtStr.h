@@ -50,6 +50,13 @@ newtRef NsStrPos(newtRefArg rcvr, newtRefArg haystack, newtRefArg needle, newtRe
 newtRef NsParamStr(newtRefArg rcvr, newtRefArg baseString, newtRefArg paramStrArray);
 newtRef NsStrReplace(newtRefArg rcvr, newtRefArg string, newtRefArg substr, newtRefArg replacement, newtRefArg count);
 
+// A string's bytes as Newton OS lays them out (UTF-16BE code units and a
+// two-byte terminator); NEWT keeps the characters as UTF-8.
+uint32_t	NewtStrBytesLength(newtRefArg str);
+uint8_t *	NewtStrBytesCopy(newtRefArg str, uint32_t * length);
+void		NewtStrSetBytes(newtRefArg str, const uint8_t * bytes, uint32_t length);
+newtRef		NewtStrFromBytes(newtRefArg klass, const uint8_t * bytes, uint32_t length);
+
 
 #ifdef __cplusplus
 }

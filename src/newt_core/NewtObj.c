@@ -1990,6 +1990,32 @@ newtRef NewtThrow0(int32_t err)
 
 
 /*------------------------------------------------------------------------*/
+/** Throws an error the way Newton OS's own natives do: the exception
+ * frame has the error number in its error slot (no data frame), and the
+ * name is evt.ex.fr for object errors. Bad arguments (-48210) and numbers
+ * out of range (-48207) in the binary functions are thrown this way.
+ *
+ * @param err		[in] error number
+ *
+ * @return			NIL
+ */
+
+newtRef NewtThrowError(int32_t err)
+{
+    const char *	name = "evt.ex.fr";
+
+    switch ((err / 100) * 100)
+    {
+        case kNErrBadTypeBase:		name = "evt.ex.fr.type"; break;
+        case kNErrCompilerBase:		name = "evt.ex.fr.comp"; break;
+        case kNErrInterpreterBase:	name = "evt.ex.fr.intrp"; break;
+    }
+
+    return NcThrow(NewtMakeSymbol(name), NewtMakeInteger(err));
+}
+
+
+/*------------------------------------------------------------------------*/
 /** エラー番号に対応する例外シンボルを作成する
  *
  * @param err		[in] エラー番号
