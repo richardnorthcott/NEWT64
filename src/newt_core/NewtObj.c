@@ -22,6 +22,7 @@
 #include "NewtCore.h"
 #include "NewtGC.h"
 #include "NewtIO.h"
+#include "NewtStr.h"
 
 
 /* 関数プロトタイプ */
@@ -3705,28 +3706,13 @@ newtRef NewtSetBinarySlot(newtRefArg r, uint32_t p, newtRefArg v)
 
 newtRef NewtGetStringSlot(newtRefArg r, uint32_t p)
 {
-    uint32_t	len;
-    
-    len = NewtStringLength(r);
-    
-    if (p < len)
-    {
-        char *	str;
-        
-        uint8_t *	u;
-        
-        str = NewtRefToString(r);
-        u = (uint8_t *)str + p;
-        // Strings are UTF-8 and indexed by byte. Where a multibyte character
-        // starts, give the whole character; elsewhere the unsigned byte (it
-        // was a sign-extended byte, so $\u00E9 read back as 0xFFFFFFC3).
-        if ((u[0] & 0xE0) == 0xC0 && p + 1 < len && (u[1] & 0xC0) == 0x80)
-            return NewtMakeCharacter(((u[0] & 0x1F) << 6) | (u[1] & 0x3F));
-        if ((u[0] & 0xF0) == 0xE0 && p + 2 < len && (u[1] & 0xC0) == 0x80 && (u[2] & 0xC0) == 0x80)
-            return NewtMakeCharacter(((u[0] & 0x0F) << 12) | ((u[1] & 0x3F) << 6) | (u[2] & 0x3F));
-        return NewtMakeCharacter(u[0]);
-    }
-    
+    // The index counts UTF-16 code units, as on Newton OS (NewtStr.c).
+    const char *	str = NewtRefToString(r);
+    uint32_t		unit;
+
+    if (NewtStrUnitAt(str, NewtStringLength(r), p, &unit))
+        return NewtMakeCharacter(unit);
+
     return kNewtRefUnbind;
 }
 
@@ -3744,30 +3730,25 @@ newtRef NewtGetStringSlot(newtRefArg r, uint32_t p)
 newtRef NewtSetStringSlot(newtRefArg r, uint32_t p, newtRefArg v)
 {
     uint32_t	slen;
-    uint32_t	len;
     
     if (NewtRefIsReadonly(r))
         return NewtThrow(kNErrObjectReadOnly, r);
     
-    slen = NewtStringLength(r);
-    len = NewtBinaryLength(r);
+    // the index counts UTF-16 code units, as on Newton OS; the
+    // character replaces the unit there (NewtStr.c).
+    slen = NewtStrUnitLength(r);
     
-    if (p + 1 < len)
+    if (p < slen)
     {
-        char *	str;
-        int		c;
+        char	buf[8];
         
         if (! NewtRefIsCharacter(v))
             return NewtThrow(kNErrNotACharacter, v);
         
-        c = NewtRefToCharacter(v);
-        str = NewtRefToString(r);
-        str[p] = c;
+        if (NewtRefToCharacter(v) == 0)
+            return NewtThrow(kNErrBadCharForString, v);
         
-        if (slen <= p)
-        {	// 文字列が延びたので終端文字をセット
-            str[p + 1] = '\0';
-        }
+        NewtStrSpliceUnits(r, p, 1, buf, NewtStrEncodeChar(NewtRefToCharacter(v), buf));
     }
     else
     {
@@ -4429,6 +4410,30 @@ bool NewtHasSubclass(newtRefArg sub, newtRefArg supr)
 }
 
 
+// Newton OS's class inheritance. Besides a dotted name ('string.foo is
+// a 'string), a class can have a superclass in the system's inheritance
+// table: 'homePhone is a 'phone, and 'phone, 'name, 'company, 'address and
+// 'title are 'strings.
+static const char * kNewtClassInheritance[][2] = {
+    {"phone", "string"}, {"homePhone", "phone"}, {"workPhone", "phone"}, {"faxPhone", "phone"},
+    {"otherPhone", "phone"}, {"carPhone", "phone"}, {"beeperPhone", "phone"}, {"mobilePhone", "phone"},
+    {"homefaxPhone", "phone"}, {"company", "string"}, {"address", "string"}, {"title", "string"},
+    {"name", "string"},
+};
+
+/** The superclass the inheritance table gives klass, or nil. */
+newtRef NewtSuperclassOf(newtRefArg klass)
+{
+    if (! NewtRefIsSymbol(klass)) return kNewtRefNIL;
+
+    for (size_t i = 0; i < sizeof(kNewtClassInheritance) / sizeof(kNewtClassInheritance[0]); i++)
+        if (strcasecmp(NewtSymbolGetName(klass), kNewtClassInheritance[i][0]) == 0)
+            return NewtMakeSymbol(kNewtClassInheritance[i][1]);
+
+    return kNewtRefNIL;
+}
+
+
 /*------------------------------------------------------------------------*/
 /** sub が supr のサブクラスかチェックする
  *
@@ -4443,16 +4448,28 @@ bool NewtIsSubclass(newtRefArg sub, newtRefArg supr)
 {
     newtSymDataRef	subSym;
     newtSymDataRef	suprSym;
+    newtRefVar		k = sub;
     
     if (! NewtRefIsSymbol(sub)) return false;
     if (! NewtRefIsSymbol(supr)) return false;
-    if (sub == supr) return true;
     
-    subSym = NewtRefToSymbol(sub);
     suprSym = NewtRefToSymbol(supr);
     
-    return NewtStrIsSubclass(subSym->name, NewtSymbolLength(sub),
-                             suprSym->name, NewtSymbolLength(supr));
+    // a dotted subclass, then up the inheritance frame
+    for (int depth = 0; depth < 16 && NewtRefIsSymbol(k); depth++)
+    {
+        if (k == supr) return true;
+        
+        subSym = NewtRefToSymbol(k);
+        
+        if (NewtStrIsSubclass(subSym->name, NewtSymbolLength(k),
+                              suprSym->name, NewtSymbolLength(supr)))
+            return true;
+        
+        k = NewtSuperclassOf(k);
+    }
+    
+    return false;
 }
 
 

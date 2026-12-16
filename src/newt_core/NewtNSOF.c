@@ -20,6 +20,7 @@
 #include "NewtFns.h"
 #include "NewtVM.h"
 #include "NewtIconv.h"
+#include "NewtStr.h"
 
 #include "utils/endian_utils.h"
 
@@ -373,12 +374,12 @@ newtErr NSOFWriteBinary(nsof_stream_t * nsof, newtRefArg r, uint16_t objtype)
     
     if (objtype == kNewtString)
     {
-        size_t	bufflen;
-        char *	s;
+        uint32_t	n;
         
-        s = NewtRefToString(r);
-        buff = NewtUtf8To16((char *)s, size, &bufflen);
-        if (buff) size = (uint32_t)bufflen;
+        // the string's UTF-16 code units and terminator, as Newton OS
+        // keeps them (a null character, C0 80 here, is a null unit)
+        buff = (char *)NewtStrBytesCopy(r, &n);
+        if (buff) size = n;
     }
     
     NSOFWriteByte(nsof, type);
@@ -812,19 +813,9 @@ newtRef NSOFReadBinary(nsof_stream_t * nsof, int type)
     }
     else if (NewtIsSubclass(klass, NSSYM0(string)))
     {
-        char *	buff;
-        
-        buff = NewtUtf16To8((char *)data, xlen, NULL);
-        
-        if (buff)
-        {
-            r = NewtMakeString(buff, false);
-            free(buff);
-        }
-        else
-        {
-            r = NewtMakeBinary(klass, data, xlen, false);
-        }
+        // UTF-8, keeping the string's class ('name, 'homePhone...), its
+        // null characters and lone surrogates (NewtStr.c)
+        r = NewtStrFromUTF16(klass, data, (uint32_t)xlen);
     }
     else
     {

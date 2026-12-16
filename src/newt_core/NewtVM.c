@@ -2653,7 +2653,8 @@ void fn_new_iterator(void)
     a2 = stk_pop();
     a1 = stk_pop();
 
-    if (! NewtRefIsFrameOrArray(a1) && ! NewtRefIsBinary(a1))
+    // foreach over a string is an error on Newton OS (-48412)
+    if ((! NewtRefIsFrameOrArray(a1) && ! NewtRefIsBinary(a1)) || NewtRefIsString(a1))
     {
         NewtThrow(kNErrNotAFrameOrArray, a1);
         return;

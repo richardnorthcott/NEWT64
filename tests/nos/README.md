@@ -64,13 +64,21 @@ once, the first time the VM starts.
 
 ## Limitations
 
-- **Strings are UTF-8 and indexed by byte.** This holds here as in the rest
-  of NEWT/0 (StrLen, SubStr, StrPos), so with non-ASCII text offsets and
-  lengths count bytes. Case conversion and accent stripping cover ASCII and
+- **Strings are kept as UTF-8 and indexed in UTF-16 code units.** StrLen,
+  `s[i]`, SubStr, StrPos, CharPos, StrMunger and StrExactCompare count
+  UTF-16 code units, as Newton OS does: a character beyond U+FFFF is two.
+  Length, the Extract and Stuff functions, BinaryMunger, SetLength,
+  MakeBinary and SetClass see a string's bytes as Newton OS keeps them
+  (UTF-16BE and a two-byte terminator), so `Length("abc")` is 8. NEWT/0
+  translates at each call; a null character inside a string is kept as the
+  bytes C0 80. Case conversion and accent stripping cover ASCII and
   Latin-1. The character tests (IsAlpha and the others) are ASCII only.
-- **Object errors**, such as ExtractLong of a value outside 30 bits, are
-  thrown as `evt.ex.fr;type.ref.frame` with a data frame, not as
-  `evt.ex.fr` with an `error` slot.
+- **Object errors** from most functions are thrown as
+  `evt.ex.fr;type.ref.frame` with a data frame, not as `evt.ex.fr` with an
+  `error` slot. The binary functions (the Extract and Stuff functions,
+  BinaryMunger) throw as Newton OS does: ExtractLong of a value outside 30
+  bits is `evt.ex.fr` with error -48207, and a bad argument or range
+  -48210.
 - **Date and TotalMinutes** use the Gregorian calendar and take no account
   of time zones.
 - **Not included:** functions that need a host, such as deferred and delayed

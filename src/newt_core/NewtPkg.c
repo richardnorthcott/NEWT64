@@ -20,6 +20,7 @@
 #include "NewtFns.h"
 #include "NewtVM.h"
 #include "NewtIconv.h"
+#include "NewtStr.h"
 
 #include "utils/endian_utils.h"
 
@@ -803,16 +804,11 @@ newtRef PkgReadBinaryObject(pkg_stream_t *pkg, uint32_t p_obj)
     
     if (klass==kNewtSymbolClass) {
         result = NewtMakeSymbol((char*)pkg->data + p_obj + 16);
-    } else if (klass==NSSYM0(string)) {
-        char *src = (char*)pkg->data + p_obj + 12;
-        int sze = size-12;
-        size_t buflen;
-        char *buf = NewtUtf16To8(src, sze, &buflen);
-        if (buf) {
-            result = NewtMakeString2(buf, (uint32_t)buflen-1, true); // NewtMakeString2 appends another null
-        }
-        if (result==kNewtRefNIL)
-            result = NewtMakeString2(src, sze, true);
+    } else if (NewtRefIsSymbol(klass) && NewtIsSubclass(klass, NSSYM0(string))) {
+        // a string of any string class ('string, 'name, 'homePhone...)
+        // becomes UTF-8 and keeps its class; null characters and lone
+        // surrogates are kept (NewtStr.c)
+        result = NewtPackLiteral(NewtStrFromUTF16(klass, pkg->data + p_obj + 12, size-12));
     } else if (klass==NSSYM0(int64)) {
         uint64_t v = PkgReadU64(pkg->data + p_obj + 12);
         result = NewtMakeInt64(v);
@@ -1117,12 +1113,8 @@ newtRef PkgReadVardataString(pkg_stream_t *pkg, pkg_info_ref_t *info_ref)
     } else {
         char *src = (char*)(pkg->var_data + ntohs(info_ref->offset));
         int size = ntohs(info_ref->size);
-        size_t buflen;
-        char *buf = NewtUtf16To8(src, size, &buflen);
-        if (buf) {
-            return NewtMakeString2(buf, (uint32_t)(buflen-1), true);
-        }
-        return NewtMakeString2(src, size, true);
+        // as other strings are read (NewtStr.c)
+        return NewtPackLiteral(NewtStrFromUTF16(NSSYM0(string), (uint8_t *)src, (uint32_t)size));
     }
 }
 

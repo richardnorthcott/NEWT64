@@ -56,6 +56,19 @@ uint32_t	NewtStrBytesLength(newtRefArg str);
 uint8_t *	NewtStrBytesCopy(newtRefArg str, uint32_t * length);
 void		NewtStrSetBytes(newtRefArg str, const uint8_t * bytes, uint32_t length);
 newtRef		NewtStrFromBytes(newtRefArg klass, const uint8_t * bytes, uint32_t length);
+newtRef		NewtStrFromUTF16(newtRefArg klass, const uint8_t * bytes, uint32_t length);
+
+// character indexes count UTF-16 code units, as on Newton OS (NewtStr.c).
+uint32_t	NewtUtf8NextUnits(const uint8_t * s, uint32_t n, uint32_t * unit, uint32_t * second);
+uint32_t	NewtStrUnitCount(const char * s, uint32_t n);
+uint32_t	NewtStrUnitLength(newtRefArg str);
+uint32_t	NewtStrUnitToByte(const char * s, uint32_t n, uint32_t unit, bool * mid);
+uint32_t	NewtStrByteToUnit(const char * s, uint32_t n, uint32_t byte);
+bool		NewtStrUnitAt(const char * s, uint32_t n, uint32_t unit, uint32_t * value);
+uint32_t	NewtStrEncodeChar(uint32_t c, char * out);
+uint32_t	NewtStrUnitsCopyTo(const char * s, uint32_t n, uint32_t from, uint32_t to, char * out);
+newtRef		NewtStrSubUnits(newtRefArg str, uint32_t from, uint32_t to, newtRefArg klass);
+newtRef		NewtStrSpliceUnits(newtRefArg str, uint32_t start, uint32_t count, const char * ins, uint32_t insLength);
 
 
 #ifdef __cplusplus

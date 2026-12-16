@@ -181,6 +181,7 @@ newtRef		NewtMakeNativeFunc0(void * funcPtr, uint32_t numArgs, bool indefinite, 
 newtRef		NewtDefGlobalFunc0(newtRefArg sym, void * funcPtr, uint32_t numArgs, bool indefinite, char * doc);
 
 bool		NewtHasSubclass(newtRefArg sub, newtRefArg supr);
+newtRef		NewtSuperclassOf(newtRefArg klass);
 bool		NewtIsSubclass(newtRefArg sub, newtRefArg supr);
 bool		NewtIsInstance(newtRefArg obj, newtRefArg r);
 

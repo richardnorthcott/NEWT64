@@ -8,10 +8,10 @@
  * names, arguments and results of the Newton OS 2.1 API. tests/nos/probe.newt
  * (NEWT64) calls each of them, and compare.py checks a build's answers.
  *
- * Strings: NEWT/0 keeps strings as UTF-8 and indexes them by byte (StrLen,
- * SubStr, StrPos). These functions do the same, so offsets agree with the
- * built-ins; for ASCII text a byte offset is the character index. Case and
- * accent handling covers ASCII and Latin-1 only.
+ * Strings: NEWT/0 keeps strings as UTF-8; character indexes (StrLen, SubStr,
+ * StrPos, StrMunger, CharPos) count UTF-16 code units, as Newton OS does
+ * (NewtStr.c translates). Case and accent handling covers ASCII and Latin-1
+ * only.
  *
  * The maths, binary, character and string functions are C. The array, set,
  * sorting and date functions are NewtonScript (kNOSLibrary below), compiled
@@ -608,7 +608,34 @@ static newtRef NsStrMunger(newtRefArg rcvr, newtRefArg dst, newtRefArg ds, newtR
                            newtRefArg src, newtRefArg ss, newtRefArg sc)
 {
     WRITABLE_STRING(dst);
-    return NOSMunge(dst, ds, dc, src, ss, sc, 1);
+    // starts and counts are UTF-16 code units, as on Newton OS (NewtStr.c)
+    const char * d = NewtRefToString(dst);
+    uint32_t du = NewtStrUnitCount(d, (uint32_t)strlen(d));
+    int64_t a, c, b = 0, k = 0;
+    if (!NOSIndex(ds, &a)) return NewtThrow(kNErrNotAnInteger, ds);
+    if (NewtRefIsNIL(dc)) c = (int64_t)du - a;
+    else if (!NOSIndex(dc, &c)) return NewtThrow(kNErrNotAnInteger, dc);
+    if (a < 0 || c < 0 || a > (int64_t)du) return NewtErrOutOfBounds(dst, (int32_t)a);
+    if (a + c > (int64_t)du) c = (int64_t)du - a;
+    char * insert = NULL;
+    uint32_t insertLength = 0;
+    if (NewtRefIsNotNIL(src)) {
+        if (!NewtRefIsString(src)) return NewtThrow(kNErrNotAString, src);
+        const char * t = NewtRefToString(src);
+        uint32_t tn = (uint32_t)strlen(t), tu = NewtStrUnitCount(t, tn);
+        if (NewtRefIsNIL(ss)) b = 0;
+        else if (!NOSIndex(ss, &b)) return NewtThrow(kNErrNotAnInteger, ss);
+        if (NewtRefIsNIL(sc)) k = (int64_t)tu - b;
+        else if (!NOSIndex(sc, &k)) return NewtThrow(kNErrNotAnInteger, sc);
+        if (b < 0 || k < 0 || b + k > (int64_t)tu) return NewtErrOutOfBounds(src, (int32_t)b);
+        // Copy first: the source may be the destination.
+        insert = malloc((size_t)tn + 8);
+        if (!insert) return NewtThrow0(kNErrOutOfObjectMemory);
+        insertLength = NewtStrUnitsCopyTo(t, tn, (uint32_t)b, (uint32_t)(b + k), insert);
+    }
+    NewtStrSpliceUnits(dst, (uint32_t)a, (uint32_t)c, insert ? insert : "", insertLength);
+    free(insert);
+    return dst;
 }
 
 // Rewrites a string in place, one character at a time, where the change keeps
@@ -622,6 +649,7 @@ static newtRef NOSMapInPlace(newtRefArg r, uint32_t (*map)(uint32_t, uint32_t))
     for (size_t i = 0; i < n; ) {
         uint32_t c, m;
         size_t k = NOSDecode(s, n, i, &c);
+        if (c == 0) break;	// Newton OS stops at a null character
         m = map(c, previous);
         char buffer[4];
         if (m != c && NOSEncode(m, buffer) == k) memcpy(s + i, buffer, k);
@@ -723,9 +751,12 @@ static newtRef NOSFind(newtRefArg r, const char * needle, size_t needleLength, n
     const char * s = NewtRefToString(r);
     size_t n = NewtStringLength(r);
     if (from < 0) from = 0;
+    // start and the result count UTF-16 code units, as on Newton OS
+    if (from > n) return NIL;
+    from = NewtStrUnitToByte(s, (uint32_t)n, (uint32_t)from, NULL);
     if (needleLength == 0 || (size_t)from + needleLength > n) return NIL;
     for (size_t i = (size_t)from; i + needleLength <= n; i++)
-        if (memcmp(s + i, needle, needleLength) == 0) return NewtMakeInteger((int64_t)i);
+        if (memcmp(s + i, needle, needleLength) == 0) return NewtMakeInteger(NewtStrByteToUnit(s, (uint32_t)n, (uint32_t)i));
     return NIL;
 }
 
@@ -740,8 +771,8 @@ static newtRef NsCharPos(newtRefArg rcvr, newtRefArg r, newtRefArg ch, newtRefAr
 {
     if (!NewtRefIsString(r)) return NewtThrow(kNErrNotAString, r);
     if (!NewtRefIsCharacter(ch)) return NewtThrow(kNErrNotACharacter, ch);
-    char buffer[4];
-    size_t k = NOSEncode(NewtRefToCharacter(ch), buffer);
+    char buffer[8];
+    size_t k = NewtStrEncodeChar(NewtRefToCharacter(ch), buffer);
     return NOSFind(r, buffer, k, start);
 }
 

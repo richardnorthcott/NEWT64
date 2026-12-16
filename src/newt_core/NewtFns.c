@@ -674,6 +674,17 @@ newtRef NcARef(newtRefArg r, newtRefArg p)
     if (NewtRefIsArray(r) && (NewtRefToInteger(p) < 0 || NewtArrayLength(r) <= NewtRefToInteger(p)))
         return NewtThrow(kNErrOutOfBounds, r);
     
+    // so is a string index past its last character (UTF-16 units).
+    if (NewtRefIsString(r))
+    {
+        newtRefVar	c = NewtRefToInteger(p) < 0 ? kNewtRefUnbind : NewtARef(r, (uint32_t)NewtRefToInteger(p));
+        
+        if (c == kNewtRefUnbind)
+            return NewtThrow(kNErrOutOfBounds, r);
+        
+        return c;
+    }
+    
     return NewtARef(r, (uint32_t)NewtRefToInteger(p));
 }
 
@@ -1492,10 +1503,9 @@ newtRef NsStrCat(newtRefArg rcvr, newtRefArg str, newtRefArg v)
             int		c;
             
             c = NewtRefToCharacter(v);
-            // Strings are UTF-8: a character above 127 is encoded, not cut to one byte.
-            if (c < 0x80) sprintf(wk, "%c", c);
-            else if (c < 0x800) sprintf(wk, "%c%c", 0xC0 | (c >> 6), 0x80 | (c & 0x3F));
-            else sprintf(wk, "%c%c%c", 0xE0 | ((c >> 12) & 0x0F), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+            // Strings are UTF-8, so a character above 127 is encoded (it was one
+            // raw byte), and a null character is the two bytes C0 80 (NewtStr.c).
+            wk[NewtStrEncodeChar((uint32_t)c, wk)] = 0;
             s = wk;
         }
             break;
@@ -2494,7 +2504,13 @@ newtRef NsExtractByte(newtRefArg rcvr, newtRefArg r, newtRefArg offset)
 
 newtRef NsExtractWord(newtRefArg rcvr, newtRefArg r, newtRefArg offset)
 {
-    return NewtExtractBytesValue(r, offset, 2);
+    // a signed 16-bit value, as on Newton OS (ExtractWord of D83D is -10179)
+    newtRefVar	v = NewtExtractBytesValue(r, offset, 2);
+
+    if (NewtRefIsInteger(v))
+        return NewtMakeInteger((int16_t)NewtRefToInteger(v));
+
+    return v;
 }
 
 newtRef NsRef(newtRefArg rcvr, newtRefArg integer)
