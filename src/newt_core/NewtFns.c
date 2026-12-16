@@ -520,8 +520,27 @@ newtRef NsRemoveSlot(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
     if (! NewtRefIsFrameOrArray(frame))
         return NewtThrow(kNErrNotAFrameOrArray, frame);
 
+    /* As on Newton OS, a frame's slot is named by a symbol (a missing
+       one is left alone); an array's by an integer: past the end nothing is
+       removed, and a negative index removes the first element. */
+    if (NewtRefIsFrame(frame))
+    {
+        if (! NewtRefIsSymbol(slot))
+            return NewtThrow(kNErrNotASymbol, slot);
+    }
+    else
+    {
+        if (! NewtRefIsInteger(slot))
+            return NewtThrow(kNErrNotAnInteger, slot);
+        if (NewtRefToInteger(slot) >= (int64_t)NewtArrayLength(frame))
+            return frame;
+    }
+
     obj = NewtRefToPointer(frame);
-    NewtObjRemoveSlot(obj, slot);
+    if (NewtRefIsInteger(slot) && NewtRefToInteger(slot) < 0)
+        NewtObjRemoveSlot(obj, NewtMakeInteger(0));
+    else
+        NewtObjRemoveSlot(obj, slot);
     
     return frame;
 }
