@@ -225,4 +225,8 @@ SubstituteChars multi => "xycxyc"
 Upcase ord => 201
 Downcase ord => 233
 StripDiacriticals ord => [101, 117, 78]
+LSearch(fn true) => 1
+LSearch(fn any) => 0
+LSearch(fn nil) => nil
+LSearch(fn one) => nil
 PROBE-DONE
