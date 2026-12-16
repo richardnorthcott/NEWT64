@@ -57,6 +57,8 @@ uint8_t *	NewtStrBytesCopy(newtRefArg str, uint32_t * length);
 void		NewtStrSetBytes(newtRefArg str, const uint8_t * bytes, uint32_t length);
 newtRef		NewtStrFromBytes(newtRefArg klass, const uint8_t * bytes, uint32_t length);
 newtRef		NewtStrFromUTF16(newtRefArg klass, const uint8_t * bytes, uint32_t length);
+bool		NewtStrBytesRead(newtRefArg str, int64_t at, uint32_t count, uint8_t * out);
+bool		NewtStrBytesWrite(newtRefArg str, int64_t at, uint32_t count, const uint8_t * in);
 
 // character indexes count UTF-16 code units, as on Newton OS (NewtStr.c).
 uint32_t	NewtUtf8NextUnits(const uint8_t * s, uint32_t n, uint32_t * unit, uint32_t * second);

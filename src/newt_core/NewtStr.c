@@ -1063,6 +1063,230 @@ uint32_t NewtStrBytesLength(newtRefArg str)
     return (NewtStrUnitLength(str) + 1) * 2;
 }
 
+
+// A few of a string's Newton OS bytes at a time.
+//
+// ExtractByte, StuffByte and the like address a string's bytes as Newton OS
+// keeps them (UTF-16BE code units). Scripts call them in loops over a whole
+// string, and converting the whole string on every call made such a loop
+// quadratic: a package that clears a 28 KB string a byte at a time took
+// seconds. So the code unit a byte falls in is found from a cursor kept for
+// the last two strings read or written this way: a copy of the text, its
+// unit count and where one unit starts. A string uses the cursor whose copy
+// holds the same text (where units start depends on the text alone), so a
+// cursor is never out of date. A write re-encodes only the units it
+// changes, in place.
+
+typedef struct
+{
+    char *		text;		// copy of the UTF-8 text, terminated
+    uint32_t	n;			// its length in bytes
+    uint32_t	room;		// bytes allocated for text
+    uint32_t	units;		// its code units
+    uint32_t	unit;		// the cursor: code unit `unit` starts at byte `at`
+    uint32_t	at;
+    bool		canonical;	// each unit is its own shortest sequence
+} NewtStrCursor;
+
+static NewtStrCursor	gStrCursors[2];
+static int				gStrCursorNext;
+
+// Makes c's copy room for n bytes and a terminator.
+static bool NewtStrCursorRoom(NewtStrCursor * c, uint32_t n)
+{
+    if (c->room < n + 1)
+    {
+        char * t = realloc(c->text, (size_t)n + 1);
+        if (t == NULL) return false;
+        c->text = t;
+        c->room = n + 1;
+    }
+
+    return true;
+}
+
+// The cursor for the UTF-8 text s (n bytes); NULL without memory.
+static NewtStrCursor * NewtStrCursorFor(const char * s, uint32_t n)
+{
+    NewtStrCursor * c;
+    const uint8_t * u = (const uint8_t *)s;
+    uint32_t i, units;
+    bool canonical = true;
+    int k;
+
+    for (k = 0; k < 2; k++)
+    {
+        c = &gStrCursors[k];
+
+        if (c->text && c->n == n && memcmp(c->text, s, n) == 0)
+        {
+            gStrCursorNext = k ^ 1;
+            return c;
+        }
+    }
+
+    c = &gStrCursors[gStrCursorNext];
+    if (! NewtStrCursorRoom(c, n)) return NULL;
+    gStrCursorNext ^= 1;
+    memcpy(c->text, s, n);
+    c->text[n] = 0;
+    c->n = n;
+
+    i = units = NewtStrAsciiRun(u, n);
+
+    while (i < n)
+    {
+        uint32_t v, low, len = NewtUtf8NextUnits(u + i, n - i, &v, &low);
+
+        if (canonical)
+        {
+            char e[6];
+            if (low || NewtStrEncodeChar(v, e) != len || memcmp(e, u + i, len) != 0) canonical = false;
+        }
+
+        units += low ? 2 : 1;
+        i += len;
+    }
+
+    c->units = units;
+    c->unit = c->at = 0;
+    c->canonical = canonical;
+    return c;
+}
+
+// The code unit at index unit (below c->units) of c's text; *at (when
+// given) gets the byte its sequence starts at.
+static uint32_t NewtStrCursorUnit(NewtStrCursor * c, uint32_t unit, uint32_t * at)
+{
+    const uint8_t * u = (const uint8_t *)c->text;
+    uint32_t v, low;
+
+    if (unit < c->unit) c->unit = c->at = 0;
+
+    if (c->unit < unit)
+    {   // ASCII is a unit a byte
+        uint32_t ascii = NewtStrAsciiRun(u + c->at, unit - c->unit);
+        c->unit += ascii;
+        c->at += ascii;
+    }
+
+    while (c->unit < unit)
+    {
+        uint32_t len = NewtUtf8NextUnits(u + c->at, c->n - c->at, &v, &low);
+
+        if (low && c->unit + 1 == unit)
+        {   // the second half of a four-byte sequence
+            if (at) *at = c->at;
+            return low;
+        }
+
+        c->unit += low ? 2 : 1;
+        c->at += len;
+    }
+
+    if (at) *at = c->at;
+    NewtUtf8NextUnits(u + c->at, c->n - c->at, &v, &low);
+    return v;
+}
+
+/** Copies count of the string's Newton OS bytes (two per code unit and two
+ * for the terminator, see NewtStrBytesCopy) from offset at to out; false
+ * when they are not all within them. */
+bool NewtStrBytesRead(newtRefArg str, int64_t at, uint32_t count, uint8_t * out)
+{
+    const char * s = NewtRefToString(str);
+    uint32_t n = (uint32_t)strlen(s);
+    NewtStrCursor * c = NewtStrCursorFor(s, n);
+
+    if (c == NULL)
+    {   // no memory for a cursor: the whole string's bytes
+        uint32_t length;
+        uint8_t * bytes = NewtStrBytesCopy(str, &length);
+        bool ok = bytes && at >= 0 && at + count <= length;
+        if (ok) memcpy(out, bytes + at, count);
+        free(bytes);
+        return ok;
+    }
+
+    if (at < 0 || at + count > ((int64_t)c->units + 1) * 2) return false;
+
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint32_t b = (uint32_t)at + i, unit = b / 2;
+        uint32_t v = unit < c->units ? NewtStrCursorUnit(c, unit, NULL) : 0;
+
+        out[i] = (b & 1) ? (uint8_t)v : (uint8_t)(v >> 8);
+    }
+
+    return true;
+}
+
+/** Writes count Newton OS bytes into the string from offset at (see
+ * NewtStrBytesRead): the code units they fall in become the characters
+ * they make; bytes in the terminator's place are not kept, as when the
+ * whole string is set (NewtStrSetBytes). False when they are not all
+ * within the string's bytes. */
+bool NewtStrBytesWrite(newtRefArg str, int64_t at, uint32_t count, const uint8_t * in)
+{
+    const char * s = NewtRefToString(str);
+    uint32_t n = (uint32_t)strlen(s);
+    NewtStrCursor * c = NewtStrCursorFor(s, n);
+
+    if (c == NULL || ! c->canonical)
+    {   // the whole string, which makes each unit its own shortest sequence
+        uint32_t length;
+        uint8_t * bytes = NewtStrBytesCopy(str, &length);
+        bool ok = bytes && at >= 0 && at + count <= length;
+        if (bytes == NULL) NewtThrow0(kNErrOutOfObjectMemory);
+        if (ok) { memcpy(bytes + at, in, count); NewtStrSetBytes(str, bytes, length); }
+        free(bytes);
+        return ok;
+    }
+
+    if (at < 0 || at + count > ((int64_t)c->units + 1) * 2) return false;
+    if (count == 0) return true;
+
+    for (uint32_t unit = (uint32_t)at / 2; unit <= ((uint32_t)at + count - 1) / 2 && unit < c->units; unit++)
+    {
+        uint32_t pos, v = NewtStrCursorUnit(c, unit, &pos), w = v;
+        uint32_t b, len, elen;
+        char e[6], * d;
+
+        for (b = unit * 2; b < unit * 2 + 2; b++)
+        {
+            if (b < at || b >= at + count) continue;
+            w = (b & 1) ? ((w & 0xFF00) | in[b - at]) : ((w & 0x00FF) | (uint32_t)in[b - at] << 8);
+        }
+
+        if (w == v) continue;
+
+        // a canonical text has one sequence per unit, of the length its encoding gives
+        len = NewtStrEncodeChar(v, e);
+        elen = NewtStrEncodeChar(w, e);
+
+        if (! NewtStrCursorRoom(c, c->n - len + elen))
+        {
+            NewtThrow0(kNErrOutOfObjectMemory);
+            return true;
+        }
+
+        if (elen > len) NewtStringSetLength(str, c->n - len + elen);
+        d = NewtRefToString(str);
+        if (elen != len) memmove(d + pos + elen, d + pos + len, c->n - pos - len);
+        memcpy(d + pos, e, elen);
+        if (elen < len) { NewtStringSetLength(str, c->n - len + elen); d = NewtRefToString(str); }
+        d[c->n - len + elen] = 0;
+
+        // the copy the same way: the cursor (at or before this unit) stays right
+        if (elen != len) memmove(c->text + pos + elen, c->text + pos + len, c->n - pos - len);
+        memcpy(c->text + pos, e, elen);
+        c->n = c->n - len + elen;
+        c->text[c->n] = 0;
+    }
+
+    return true;
+}
+
 /** A new string of class klass from UTF-16BE text as packages and NSOF keep
  * it: a final null unit is the terminator (and is dropped); without one the
  * text runs to the end. */

@@ -2522,30 +2522,27 @@ static newtRef NewtExtractBytesValue(newtRefArg r, newtRefArg offset, uint32_t c
         return NewtThrowError(kNErrBadArgs);
 
     int64_t		at = NewtRefToInteger(offset);
-    uint32_t	len;
-    uint8_t *	copy = NULL;
+    uint8_t		bytes[4];
     const uint8_t *	data;
 
     if (NewtRefIsString(r))
-        data = copy = NewtStrBytesCopy(r, &len);
+    {   // only the bytes asked for (a loop over a long string stays fast)
+        if (count > sizeof(bytes) || ! NewtStrBytesRead(r, at, count, bytes))
+            return NewtThrowError(kNErrBadArgs);
+        data = bytes;
+    }
     else
     {
-        data = NewtRefToBinary(r);
-        len = NewtBinaryLength(r);
-    }
-
-    if (data == NULL || at < 0 || at + count > len)
-    {
-        free(copy);
-        return NewtThrowError(kNErrBadArgs);
+        if (at < 0 || at + count > NewtBinaryLength(r))
+            return NewtThrowError(kNErrBadArgs);
+        data = NewtRefToBinary(r) + at;
     }
 
     uint32_t	value = 0;
 
     for (uint32_t i = 0; i < count; i++)
-        value = value << 8 | data[at + i];
+        value = value << 8 | data[i];
 
-    free(copy);
     return NewtMakeInteger(value);
 }
 
