@@ -43,118 +43,126 @@ static bool		NewtEndsWith(const char * str, const char * sub);
  * @return 文字列オブジェクト
  */
 
-newtRef NewtParamStr(char * baseStr, size_t baseStrLen, newtRefArg paramStrArray, bool ifthen)
+// ParamStr's conditionals nest, as on Newton OS: "^?n" is followed by
+// the text for a parameter that is there, "|", the text for one that is
+// missing (nil or an empty string) and "|"; a conditional inside either text
+// takes its own two bars. A missing bar ends the text at the end of the
+// string. "^^" is a caret; "^?" and a character that is not a digit are
+// left out; any other caret stays.
+
+static bool NewtParamDigit(const char * s, size_t i, size_t end)
 {
-    newtRefVar	dstStr;
-    newtRefVar  r;
-    size_t	fpos = 0;
-    size_t	fst = 0;
-    size_t	len;
-    size_t	n;
-    size_t	truePos;
-    size_t	trueLen;
-    size_t	falsePos;
-    size_t	falseLen;
-    char *	found;
-    char	c;
-    
-    dstStr = NewtMakeString("", false);
-    
-    do
+    return i < end && '0' <= s[i] && s[i] <= '9';
+}
+
+static size_t NewtParamBar(const char * s, size_t i, size_t end);
+
+// The end of the conditional at i ("^?n..."): after its second bar.
+static size_t NewtParamSkip(const char * s, size_t i, size_t end)
+{
+    size_t	b1 = NewtParamBar(s, i + 3, end);
+
+    if (end <= b1) return end;
+
+    size_t	b2 = NewtParamBar(s, b1 + 1, end);
+
+    return end <= b2 ? end : b2 + 1;
+}
+
+// The next bar of this level from i (end when there is none).
+static size_t NewtParamBar(const char * s, size_t i, size_t end)
+{
+    while (i < end)
     {
-        found = memchr(&baseStr[fst], '^', baseStrLen - fst);
-        
-        if (found == NULL)
-            break;
-        
-        c = found[1];
-        
-        len = found - (baseStr + fpos);
-        NewtStrCat2(dstStr, &baseStr[fpos], len);
-        fpos += len;
-        fst = fpos + 1;
-        
+        if (s[i] == '^' && i + 1 < end)
+        {
+            if (s[i + 1] == '?' && NewtParamDigit(s, i + 2, end))
+                i = NewtParamSkip(s, i, end);
+            else
+                i += 2;
+            continue;
+        }
+
+        if (s[i] == '|')
+            return i;
+
+        i++;
+    }
+
+    return end;
+}
+
+static void NewtParamAppend(newtRefArg dstStr, const char * s, size_t start, size_t end, newtRefArg params)
+{
+    size_t	i = start, run = start;
+    uint32_t	count = NewtRefIsArray(params) ? NewtArrayLength(params) : 0;
+
+    while (i < end)
+    {
+        if (s[i] != '^' || end <= i + 1)
+        {
+            i++;
+            continue;
+        }
+
+        if (run < i) NewtStrCat2(dstStr, (char *)&s[run], i - run);
+
+        char	c = s[i + 1];
+
         if ('0' <= c && c <= '9')
         {
-            fpos += 2;
-            fst = fpos;
-            
-            r = NewtGetArraySlot(paramStrArray, c - '0');
-            
+            uint32_t	n = (uint32_t)(c - '0');
+            newtRefVar	r = n < count ? NewtGetArraySlot(params, n) : kNewtRefNIL;
+
             if (NewtRefIsNotNIL(r))
-            {
                 NcStrCat(dstStr, r);
-            }
+
+            i += 2;
         }
-        else if (ifthen && c == '?')
+        else if (c == '^')
         {
-            c = found[2];
-            
-            if ('0' <= c && c <= '9')
-            {
-                n = c - '0';
-                
-                truePos = fpos + 3;
-                found = memchr(&baseStr[truePos], '|', baseStrLen - truePos);
-                
-                if (found != NULL)
-                {
-                    falsePos = found + 1 - baseStr;
-                    trueLen = falsePos - truePos - 1;
-                    
-                    found = memchr(&baseStr[falsePos], '|', baseStrLen - falsePos);
-                    
-                    if (found != NULL)
-                    {
-                        fpos = found + 1 - baseStr;
-                    }
-                    else
-                    {
-                        fpos = baseStrLen;
-                    }
-                    
-                    falseLen = fpos - falsePos - 1;
-                }
-                else
-                {
-                    trueLen = baseStrLen - truePos;
-                    
-                    falsePos = baseStrLen;
-                    falseLen = 0;
-                    
-                    fpos = baseStrLen;
-                }
-                
-                fst = fpos;
-                
-                r = NewtGetArraySlot(paramStrArray, (uint32_t)n);
-                
-                // An empty string counts as missing, as on Newton OS
-                // (a phone format's "^?2x^2|" leaves out an empty extension).
-                if (NewtRefIsNotNIL(r) && ! (NewtRefIsString(r) && NewtStringLength(r) == 0))
-                {
-                    r = NewtParamStr(&baseStr[truePos], trueLen, paramStrArray, false);
-                    NcStrCat(dstStr, r);
-                }
-                else
-                {
-                    if (falsePos == baseStrLen)
-                        break;
-                    
-                    r = NewtParamStr(&baseStr[falsePos], falseLen, paramStrArray, false);
-                    NcStrCat(dstStr, r);
-                }
-            }
+            NewtStrCat2(dstStr, "^", 1);
+            i += 2;
         }
-    } while(true);
-    
-    len = baseStrLen - fpos;
-    
-    if (0 < len)
-    {
-        NewtStrCat2(dstStr, &baseStr[fpos], len);
+        else if (c == '?' && NewtParamDigit(s, i + 2, end))
+        {
+            uint32_t	n = (uint32_t)(s[i + 2] - '0');
+            newtRefVar	r = n < count ? NewtGetArraySlot(params, n) : kNewtRefNIL;
+            size_t	truePos = i + 3;
+            size_t	b1 = NewtParamBar(s, truePos, end);
+            size_t	falsePos = b1 < end ? b1 + 1 : end;
+            size_t	b2 = b1 < end ? NewtParamBar(s, falsePos, end) : end;
+
+            // an empty string counts as missing (a phone format's "^?2x^2|"
+            // leaves out an empty extension)
+            if (NewtRefIsNotNIL(r) && ! (NewtRefIsString(r) && NewtStringLength(r) == 0))
+                NewtParamAppend(dstStr, s, truePos, b1, params);
+            else
+                NewtParamAppend(dstStr, s, falsePos, b2, params);
+
+            i = b2 < end ? b2 + 1 : end;
+        }
+        else if (c == '?')
+        {
+            i = i + 3 < end ? i + 3 : end;
+        }
+        else
+        {
+            NewtStrCat2(dstStr, "^", 1);
+            i += 1;
+        }
+
+        run = i;
     }
-    
+
+    if (run < end) NewtStrCat2(dstStr, (char *)&s[run], end - run);
+}
+
+newtRef NewtParamStr(char * baseStr, size_t baseStrLen, newtRefArg paramStrArray, bool ifthen)
+{
+    newtRefVar	dstStr = NewtMakeString("", false);
+
+    NewtParamAppend(dstStr, baseStr, 0, baseStrLen, paramStrArray);
     return dstStr;
 }
 

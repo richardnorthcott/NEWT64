@@ -261,6 +261,23 @@ local cases := [
  "path exists nil", func() begin local x := {a: nil}; x.a.q.r exists end,
  "nil index", func() begin local n := nil; n[0] end,
  "plain send", func() begin local o := {m: func() 42, t: func() :m()}; o:t() end,
+ "StringToNumber $", func() StringToNumber("$ 4"),
+ "StringToNumber paren", func() StringToNumber("(4)"),
+ "StringToNumber groups", func() StringToNumber("1,234"),
+ "StringToNumber bad group", func() StringToNumber("4,3"),
+ "StringToNumber rest", func() StringToNumber("4 x"),
+ "StringToNumber percent", func() StringToNumber("12%"),
+ "ParamStr nested", func() ParamStr("a^?0x^?1y|z||b", ["p", nil]),
+ "ParamStr caret", func() ParamStr("^^0 ^0", ["q"]),
+ "computed path", func() begin local x := {a: {b: 2}}; local s := 'a; x.(s).b end,
+ "computed path nil", func() begin local x := {a: nil}; local s := 'a; x.(s).b end,
+ "foreach shrink", func() begin local a := [1,2,3,4]; local out := []; foreach v in a do begin AddArraySlot(out, v); if v = 1 then RemoveSlot(a, 0) end; out end,
+ "foreach grow", func() begin local a := [1,2]; local out := []; foreach v in a do begin AddArraySlot(out, v); if v = 1 then AddArraySlot(a, 3) end; out end,
+ "foreach frame names", func() begin local f := {a: 1, b: 2}; local out := []; foreach k, v in f do begin AddArraySlot(out, k); if k = 'a then f.c := 3 end; out end,
+ "foreach string", func() begin foreach v in "abc" do nil end,
+ "Throw bad name", func() Throw('foo, 1),
+ "Throw msg type.ref", func() GetSlot(try Throw('|evt.ex.msg;type.ref.frame|, "hi") onexception |evt.ex.msg| do CurrentException(), 'message),
+ "Throw msg comma", func() Throw('|evt.ex.msg,invalid.dataClass|, 7),
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;

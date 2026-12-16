@@ -832,28 +832,49 @@ static newtRef NsStrConcat(newtRefArg rcvr, newtRefArg a, newtRefArg b)
     return result;
 }
 
-// "12", " 12 ", "-7", "3.5", ".5" and "1,000" are numbers; "+3", "1e3" and
-// "12abc" are not. The result is always a real.
+// StringToNumber(str), as Newton OS reads a number:
+//  - leading spaces, then optionally "(" (a negative number), "$" and spaces,
+//    "-" and spaces: " 12", "$ 4", "$-4", "- 4" and "(4)" are numbers;
+//  - digits, in groups of three after commas ("1,234", "12,345,678", "0,123";
+//    not "4,3", "1,2345", "1234,567" or "43,"), then "." and digits (".5", "4.");
+//  - then the end, a space (the rest is not read: "4 x" is 4, "1 000" is 1),
+//    "%" or the closing ")"; anything else ("12abc", "4$", "4-") gives nil.
+// "+7", "-$4", "1e3" and "0x10" are not numbers. The result is always a real.
 static newtRef NsStringToNumber(newtRefArg rcvr, newtRefArg r)
 {
+    if (!NewtRefIsPointer(r)) return NewtThrow(kNErrUnexpectedImmediate, r);
     if (!NewtRefIsString(r)) return NewtThrow(kNErrNotAString, r);
     const char * s = NewtRefToString(r);
     size_t n = NewtStringLength(r), i = 0;
     char buffer[64];
     size_t k = 0;
-    int digits = 0;
+    int digits = 0, paren = 0;
     while (i < n && NOSIsSpace((uint8_t)s[i])) i++;
-    if (i < n && s[i] == '-') buffer[k++] = s[i++];
-    while (i < n && k < sizeof buffer - 2 && ((s[i] >= '0' && s[i] <= '9') || (s[i] == ',' && digits))) {
-        if (s[i] != ',') { buffer[k++] = s[i]; digits++; }
-        i++;
+    if (i < n && s[i] == '(') { paren = 1; i++; }
+    if (i < n && s[i] == '$') { i++; while (i < n && NOSIsSpace((uint8_t)s[i])) i++; }
+    if (i < n && s[i] == '-') { buffer[k++] = '-'; i++; while (i < n && NOSIsSpace((uint8_t)s[i])) i++; }
+    if (paren && k == 0) buffer[k++] = '-';
+    int group = 0, grouped = 0;	// digits since the last comma; a comma seen
+    while (i < n && k < sizeof buffer - 2) {
+        if (s[i] >= '0' && s[i] <= '9') { buffer[k++] = s[i++]; digits++; group++; continue; }
+        if (s[i] == ',' && digits && (grouped ? group == 3 : group <= 3)) {
+            // a comma needs three digits after it
+            if (i + 3 < n + 0 && s[i + 1] >= '0' && s[i + 1] <= '9' && s[i + 2] >= '0' && s[i + 2] <= '9'
+                && s[i + 3] >= '0' && s[i + 3] <= '9' && (i + 4 >= n || s[i + 4] < '0' || s[i + 4] > '9')) {
+                grouped = 1; group = 0; i++; continue;
+            }
+            return NIL;
+        }
+        break;
     }
+    if (grouped && group != 3) return NIL;
     if (i < n && s[i] == '.') {
         buffer[k++] = s[i++];
         while (i < n && k < sizeof buffer - 1 && s[i] >= '0' && s[i] <= '9') { buffer[k++] = s[i++]; digits++; }
     }
-    while (i < n && NOSIsSpace((uint8_t)s[i])) i++;
-    if (!digits || i != n) return NIL;
+    if (!digits) return NIL;
+    if (paren && i < n && s[i] == ')') i++;
+    if (i < n && !NOSIsSpace((uint8_t)s[i]) && s[i] != '%') return NIL;
     buffer[k] = 0;
     return NewtMakeReal(strtod(buffer, NULL));
 }
