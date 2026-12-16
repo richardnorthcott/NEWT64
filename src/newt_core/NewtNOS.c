@@ -615,7 +615,10 @@ static newtRef NsStrMunger(newtRefArg rcvr, newtRefArg dst, newtRefArg ds, newtR
     if (!NOSIndex(ds, &a)) return NewtThrow(kNErrNotAnInteger, ds);
     if (NewtRefIsNIL(dc)) c = (int64_t)du - a;
     else if (!NOSIndex(dc, &c)) return NewtThrow(kNErrNotAnInteger, dc);
-    if (a < 0 || c < 0 || a > (int64_t)du) return NewtErrOutOfBounds(dst, (int32_t)a);
+    // As on Newton OS, a start past the end appends and counts past
+    // the end stop there (on both sides).
+    if (a < 0 || c < 0) return NewtErrOutOfBounds(dst, (int32_t)a);
+    if (a > (int64_t)du) a = du;
     if (a + c > (int64_t)du) c = (int64_t)du - a;
     char * insert = NULL;
     uint32_t insertLength = 0;
@@ -627,7 +630,9 @@ static newtRef NsStrMunger(newtRefArg rcvr, newtRefArg dst, newtRefArg ds, newtR
         else if (!NOSIndex(ss, &b)) return NewtThrow(kNErrNotAnInteger, ss);
         if (NewtRefIsNIL(sc)) k = (int64_t)tu - b;
         else if (!NOSIndex(sc, &k)) return NewtThrow(kNErrNotAnInteger, sc);
-        if (b < 0 || k < 0 || b + k > (int64_t)tu) return NewtErrOutOfBounds(src, (int32_t)b);
+        if (b < 0 || k < 0) return NewtErrOutOfBounds(src, (int32_t)b);
+        if (b > (int64_t)tu) b = tu;
+        if (b + k > (int64_t)tu) k = (int64_t)tu - b;
         // Copy first: the source may be the destination.
         insert = malloc((size_t)tn + 8);
         if (!insert) return NewtThrow0(kNErrOutOfObjectMemory);
@@ -1037,10 +1042,11 @@ static const char * kNOSLibrary =
     "    array;\n"
     "end);\n"
     "\n"
-    "// Removes the first occurrence.\n"
+    "// Removes the first occurrence: the array, or nil when it holds no such value.\n"
     "DefGlobalFn('SetRemove, func(array, value) begin\n"
     "    local i := ArrayPos(array, value, 0, nil);\n"
-    "    if i then ArrayRemoveCount(array, i, 1);\n"
+    "    if not i then return nil;\n"
+    "    ArrayRemoveCount(array, i, 1);\n"
     "    array;\n"
     "end);\n"
     "\n"

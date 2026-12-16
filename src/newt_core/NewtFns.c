@@ -748,7 +748,10 @@ newtRef NsHasVariable(newtRefArg rcvr, newtRefArg r, newtRefArg name)
 
 newtRef NsGetVariable(newtRefArg rcvr, newtRefArg frame, newtRefArg slot)
 {
-    return NcFullLookup(frame, slot);
+    // A variable that is not found is nil, as on Newton OS (the lookup
+    // answers kNewtRefUnbind, which scripts must never see).
+    newtRefVar v = NcFullLookup(frame, slot);
+    return v == kNewtRefUnbind ? kNewtRefNIL : v;
 }
 
 
