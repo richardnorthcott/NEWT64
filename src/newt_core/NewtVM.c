@@ -2440,6 +2440,71 @@ void fn_div(void)
 
 
 /*------------------------------------------------------------------------*/
+/** The order of two objects for the < > <= >= instructions, as Newton
+ * OS compares them: numbers by value, strings ignoring case (StrCompare),
+ * characters by code; any other pair, symbols among them, throws evt.ex.fr
+ * -48210. NEWT compared strings case-sensitively and ordered symbols and
+ * mixed objects.
+ *
+ * @param a1		[in] object 1
+ * @param a2		[in] object 2
+ * @param order		[out] negative, zero or positive
+ *
+ * @return			false when it threw
+ */
+
+static bool NVMCompareNumber(newtRefArg r, double * x)
+{
+    if (NewtRefIsInteger(r))
+        *x = (double)NewtRefToInteger(r);
+    else if (NewtRefIsReal(r))
+        *x = NewtRefToReal(r);
+    else
+        return false;
+
+    return true;
+}
+
+static bool NVMCompare(newtRefArg a1, newtRefArg a2, int * order)
+{
+    double	x, y;
+
+    if (NVMCompareNumber(a1, &x) && NVMCompareNumber(a2, &y))
+    {
+        *order = (x > y) - (x < y);
+        return true;
+    }
+
+    if (NewtRefIsString(a1) && NewtRefIsString(a2))
+    {
+        newtRefVar	r = NcCallGlobalFn(NSSYM(StrCompare), 2, a1, a2);
+
+        if (NewtRefIsInteger(r))
+        {
+            int64_t	c = NewtRefToInteger(r);
+
+            *order = (c > 0) - (c < 0);
+            return true;
+        }
+    }
+    else if (NewtRefIsCharacter(a1) && NewtRefIsCharacter(a2))
+    {
+        int64_t	c = (int64_t)NewtRefToCharacter(a1) - (int64_t)NewtRefToCharacter(a2);
+
+        *order = (c > 0) - (c < 0);
+        return true;
+    }
+    else
+        NewtThrowError(kNErrBadArgs);
+
+    if (! vm_env.thrown)
+        stk_push(kNewtRefNIL);
+
+    return false;
+}
+
+
+/*------------------------------------------------------------------------*/
 /** オブジェクトの比較(<)
  *
  * @return			なし
@@ -2449,11 +2514,14 @@ void fn_less_than(void)
 {
     newtRefVar	a1;
     newtRefVar	a2;
+    int			order = 0;
 
     a2 = stk_pop();
     a1 = stk_pop();
 
-    stk_push(NcLessThan(a1, a2));
+    // As the function does (NVMCompare)
+    if (NVMCompare(a1, a2, &order))
+        stk_push(NewtMakeBoolean(order < 0));
 }
 
 
@@ -2467,11 +2535,14 @@ void fn_greater_than(void)
 {
     newtRefVar	a1;
     newtRefVar	a2;
+    int			order = 0;
 
     a2 = stk_pop();
     a1 = stk_pop();
 
-    stk_push(NcGreaterThan(a1, a2));
+    // As the function does (NVMCompare)
+    if (NVMCompare(a1, a2, &order))
+        stk_push(NewtMakeBoolean(order > 0));
 }
 
 
@@ -2485,11 +2556,14 @@ void fn_greater_or_equal(void)
 {
     newtRefVar	a1;
     newtRefVar	a2;
+    int			order = 0;
 
     a2 = stk_pop();
     a1 = stk_pop();
 
-    stk_push(NcGreaterOrEqual(a1, a2));
+    // As the function does (NVMCompare)
+    if (NVMCompare(a1, a2, &order))
+        stk_push(NewtMakeBoolean(order >= 0));
 }
 
 
@@ -2503,11 +2577,14 @@ void fn_less_or_equal(void)
 {
     newtRefVar	a1;
     newtRefVar	a2;
+    int			order = 0;
 
     a2 = stk_pop();
     a1 = stk_pop();
 
-    stk_push(NcLessOrEqual(a1, a2));
+    // As the function does (NVMCompare)
+    if (NVMCompare(a1, a2, &order))
+        stk_push(NewtMakeBoolean(order <= 0));
 }
 
 
