@@ -518,9 +518,12 @@ void NewtGC(void)
     //    NewtPoolMarkClean(NEWT_POOL);
     vm_env_t *	env;
     
+    // Mark every environment in the chain. Marking &vm_env each time
+    // left the callers of a nested call (Perform, Apply, host callbacks)
+    // unmarked, so a collection inside one freed objects they still used.
     for (env = &vm_env; env; env = env->next)
     {
-        NewtGCMark(&vm_env, NEWT_SWEEP);
+        NewtGCMark(env, NEWT_SWEEP);
     }
     
     NewtPoolSweep(NEWT_POOL, NEWT_SWEEP);

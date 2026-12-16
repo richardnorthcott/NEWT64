@@ -512,17 +512,29 @@ void NVMThrowData(newtRefArg name, newtRefArg data)
 
     CURREXCP = data;
 
-    for (i = EXCPSP; 0 < i; i--)
+    // Only this environment's handlers. A handler below excpbase belongs
+    // to the native's caller (a nested Perform, NcSend or Apply); jumping to it
+    // from here was undone when the environment was popped, so the exception
+    // was lost. It now leaves this environment and is thrown again there.
+    for (i = EXCPSP; vm_env.excpbase < i; i--)
     {
         excp = &EXCPSTACK[i - 1];
 
         if (NewtHasSubclass(name, excp->sym))
         {
+            // Handlers above this one belong to the activations and
+            // inner try statements the throw has left; drop them.
+            EXCPSP = i;
             reg_rewind(excp->callsp);
             PC = excp->pc;
+            if (excp->sp <= SP || CALLSP == excp->callsp)
+                SP = excp->sp;
             return;
         }
     }
+
+    if (vm_env.next != NULL)
+        vm_env.escaping = true;
 
     NVMNoStackFrameForReturn();
 }
@@ -905,6 +917,7 @@ bool excp_push(newtRefArg sym, newtRefArg pc)
     excp->excppc = PC;
     excp->sym = sym;
     excp->pc = (uint32_t)NewtRefToInteger(pc);
+    excp->sp = SP;
 
     EXCPSP++;
 
@@ -954,11 +967,16 @@ void excp_pop_handlers(void)
     {
         uint32_t	excppc;
 
+        uint32_t	callsp = excp->callsp;
+
         excppc = excp->excppc;
 
+        // The handlers of one try statement in one activation. The same
+        // try in an outer activation of a recursive function has the same
+        // excppc but a lower callsp, and must stay.
         while (excp != NULL)
         {
-            if (excp->excppc != excppc)
+            if (excp->excppc != excppc || excp->callsp != callsp)
                 break;
 
             excp_pop();
@@ -1301,6 +1319,7 @@ void NVMCallNativeFn(newtRefArg fn, int16_t numArgs)
 
     if (funcPtr == NULL)
         return;
+    uint32_t	callsp = CALLSP;
 
     minArgs = (int32_t)NewtRefToInteger(NcGetSlot(fn, NSSYM0(numArgs)));
     indefinite = NcGetSlot(fn, NSSYM0(indefinite));
@@ -1499,6 +1518,11 @@ void NVMCallNativeFn(newtRefArg fn, int16_t numArgs)
                 break;
         }
     }
+    // When the native threw and a handler took over (the call stack
+    // moved), the handler's stack is in place; pushing a result would leave a
+    // stray value under it.
+    if (CALLSP != callsp)
+        return;
 
     stk_push(r);
 }
@@ -1525,6 +1549,7 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
 
     if (funcPtr == NULL)
         return;
+    uint32_t	callsp = CALLSP;
 
     minArgs = (int32_t)NewtRefToInteger(NcGetSlot(fn, NSSYM0(numArgs)));
     indefinite = NcGetSlot(fn, NSSYM0(indefinite));
@@ -1723,6 +1748,11 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
                 break;
         }
     }
+    // When the native threw and a handler took over (the call stack
+    // moved), the handler's stack is in place; pushing a result would leave a
+    // stray value under it.
+    if (CALLSP != callsp)
+        return;
 
     stk_push(r);
 }
@@ -3204,6 +3234,11 @@ void is_new_handlers(int16_t b)
                 excp_pop_handlers();
         }
     }
+
+    // Every handler of this try resumes with the stack as it was when
+    // the try began, without the values the try body had pushed.
+    for (i = 0; i < b && (uint32_t)i < EXCPSP; i++)
+        EXCPSTACK[EXCPSP - 1 - i].sp = SP;
 }
 
 
@@ -3466,6 +3501,8 @@ void vm_env_push(vm_env_t * next)
 {
     *next = vm_env;
     vm_env.next = next;
+    vm_env.excpbase = EXCPSP;
+    vm_env.escaping = false;
 }
 
 
@@ -3481,7 +3518,15 @@ void vm_env_pop(void)
 
     if (next)
     {
+        bool		escaping = vm_env.escaping;
+        newtRefVar	excp = CURREXCP;
+
         vm_env = *next;
+
+        // An exception no handler here caught goes on in the caller's
+        // environment, as if the native that ran this code had thrown it.
+        if (escaping && NewtRefIsFrame(excp))
+            NVMThrowData(NcGetSlot(excp, NSSYM0(name)), excp);
     }
 }
 
@@ -3890,7 +3935,15 @@ void NVMLoop(uint32_t callsp)
 void NVMFnCall(newtRefArg fn, int16_t numArgs)
 {
     stk_push(fn);
-    si_set_lex_scope();
+
+    // A closure keeps the scope it was made in. Binding it again to the
+    // caller's locals and receiver (dynamic scoping) broke every callback
+    // called from another function, such as by Apply in a registry. Only a
+    // function that has no scope yet (compiled at top level) gets one here.
+    newtRefVar af = NewtRefIsFrame(fn) ? NcGetSlot(fn, NSSYM0(argFrame)) : kNewtRefUnbind;
+    if (! NewtRefIsFrame(af) || NewtRefIsNIL(NcGetSlot(af, NSSYM0(_nextArgFrame))))
+        si_set_lex_scope();
+
     is_invoke(numArgs);
 }
 
@@ -3927,8 +3980,10 @@ newtRef NVMCall(newtRefArg fn, int16_t numArgs, newtErr * errP)
 
     if (errP != NULL)
     {
+        // An exception still on its way to an enclosing environment's
+        // handler is not printed here; only one that reached the top is.
         if (err == kNErrNone)
-            err = NVMGetExceptionErrCode(CURREXCP, true);
+            err = NVMGetExceptionErrCode(CURREXCP, vm_env.next == NULL && ! vm_env.escaping);
 
         *errP = err;
     }

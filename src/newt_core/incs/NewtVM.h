@@ -99,6 +99,7 @@ typedef struct {
     
     newtRefVar	sym;		///< シンボル
     uint32_t	pc;			///< プログラムカウンタ
+    uint32_t	sp;			///< Operand stack depth at the try
 } vm_excp_t;
 
 
@@ -118,6 +119,8 @@ typedef struct vm_env_t {
     
     // 例外
     newtRefVar	currexcp;		///< 現在の例外
+    uint32_t	excpbase;		///< Handlers below this index belong to the calling environment
+    bool		escaping;		///< Currexcp found no handler here and goes to the caller
     
     // VM 管理
     uint16_t	level;			///< VM呼出しレベル

@@ -569,7 +569,9 @@ uint32_t NBCGenBranch(uint8_t a)
 
 void NBCDefLocal(newtRefArg type, newtRefArg r, bool init)
 {
-    NcSetSlot(ARGFRAME, r, kNewtRefUnbind);
+    // A local declared without a value is nil, as on Newton OS; it was
+    // left unbound, so `local x; x = nil` was false.
+    NcSetSlot(ARGFRAME, r, kNewtRefNIL);
     
     if (init)
     {

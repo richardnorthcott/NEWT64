@@ -2053,6 +2053,11 @@ newtRef NewtThrow(int32_t err, newtRefArg value)
     newtRefVar	sym;
     newtRefVar	data;
     
+    // Newton OS throws a wrong argument count as plain evt.ex.fr.intrp
+    // whose error slot is the number, not as a frame of data.
+    if (err == kNErrWrongNumberOfArgs)
+        return NcThrow(NSSYM(evt.ex.fr.intrp), NewtMakeInteger(err));
+
     sym = NewtMakeThrowSymbol(err);
     
     data = NcMakeFrame();
