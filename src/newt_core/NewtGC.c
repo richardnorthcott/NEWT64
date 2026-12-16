@@ -70,6 +70,14 @@ static uint32_t		gc_rootsp = 0;			///< its depth
 static uint32_t		gc_rootsmax = 0;		///< its capacity
 static bool			gc_rootsauto = false;	///< objects made now are roots
 
+/* Writable literals (NewtMakeWritableLiteral): arrays and frames among
+ * the literals, which are never collected, whose slots a script may set to
+ * objects that are not literals. Literals are not marked through, so these
+ * are roots. */
+static newtObjRef *	gc_wlits = NULL;
+static uint32_t		gc_wlitn = 0;
+static uint32_t		gc_wlitmax = 0;
+
 
 #if 0
 #pragma mark -
@@ -577,6 +585,24 @@ void NewtGC(void)
             NewtGCRefMark(gc_roots[i], NEWT_SWEEP);
     }
     
+    // What writable literals hold.
+    {
+        uint32_t	i, k;
+        
+        for (k = 0; k < gc_wlitn; k++)
+        {
+            newtObjRef	obj = gc_wlits[k];
+            newtRef *	slots = NewtObjToSlots(obj);
+            uint32_t	len = NewtObjSlotsLength(obj);
+            
+            for (i = 0; i < len; i++)
+                NewtGCRefMark(slots[i], NEWT_SWEEP);
+            
+            if (NewtObjIsFrame(obj))
+                NewtGCRefMark(obj->as.map, NEWT_SWEEP);
+        }
+    }
+    
     NewtPoolSweep(NEWT_POOL, NEWT_SWEEP);
     
     NEWT_SWEEP = ! NEWT_SWEEP;
@@ -750,4 +776,30 @@ void NewtGCAutoRootRestore(bool autoRoot, newtRefArg result)
     
     if (gc_rootsauto)
         NewtGCRoot(result);
+}
+
+
+/*------------------------------------------------------------------------*/
+/** A writable literal array or frame: what it holds is kept
+ *
+ * @param obj		[in] the object (a literal, so never collected)
+ *
+ * @return			なし
+ */
+
+void NewtGCAddWritableLiteral(newtObjRef obj)
+{
+    if (gc_wlitn == gc_wlitmax)
+    {
+        uint32_t		n = gc_wlitmax ? gc_wlitmax * 2 : 256;
+        newtObjRef *	a = realloc(gc_wlits, n * sizeof(newtObjRef));
+        
+        if (a == NULL)
+            return;
+        
+        gc_wlits = a;
+        gc_wlitmax = n;
+    }
+    
+    gc_wlits[gc_wlitn++] = obj;
 }

@@ -53,6 +53,7 @@ void		NewtGCAutoRootRestore(bool autoRoot, newtRefArg result);
 void		NewtGCRoot(newtRefArg r);
 void		NewtGCRootRefs(const newtRef * refs, uint32_t n);
 uint32_t	NewtGCRootDepth(void);
+void		NewtGCAddWritableLiteral(newtObjRef obj);
 
 
 #ifdef __cplusplus

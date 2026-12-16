@@ -1190,9 +1190,11 @@ void iter_next(newtRefArg iter)
 
             if (len <= pos)
             {
-                obj = NcGetSlot(obj, NSSYM0(_proto));
+                // a _proto that is a magic pointer is followed; one that
+                // is undefined, or not a frame, ends the chain (it crashed).
+                obj = NcResolveMagicPointer(NcGetSlot(obj, NSSYM0(_proto)));
 
-                if (NewtRefIsNIL(obj))
+                if (! NewtRefIsFrame(obj))
                 {
                     index = kNewtRefUnbind;
                     break;
@@ -3200,7 +3202,17 @@ void is_make_array(int16_t b)
         x = stk_pop();
 
         if (NewtRefIsInteger(x))
-            a = NewtMakeArray(kNewtRefUnbind, (uint32_t)NewtRefToInteger(x));
+        {
+            uint32_t	i, n = (uint32_t)NewtRefToInteger(x);
+
+            // its slots are nil, as on Newton OS: a foreach ... collect
+            // that visits fewer slots than it counted (deeply, a frame whose
+            // _proto is nil) leaves nil at the end, not unbound values
+            a = NewtMakeArray(kNewtRefUnbind, n);
+
+            for (i = 0; i < n; i++)
+                NewtSetArraySlot(a, i, kNewtRefNIL);
+        }
     }
     else
     {

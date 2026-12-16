@@ -412,7 +412,9 @@ newtObjRef NewtObjMemAlloc(newtPool pool, uint32_t n, bool literal)
     
     if (literal)
     {
-        newSize = NewtAlign(sizeof(newtObj) + n, 8);
+        // room for a data pointer at least, so that a writable literal
+        // can move its data out when it grows (NewtObjRealloc).
+        newSize = NewtAlign(sizeof(newtObj) + (n < sizeof(uint8_t *) ? sizeof(uint8_t *) : n), 8);
         obj = NewtObjChainAlloc(pool, newSize, 0);
     }
     else
@@ -479,6 +481,27 @@ newtObjRef NewtObjRealloc(newtPool pool, newtObjRef obj, uint32_t n)
     oldSize = NewtObjCalcDataSize(NewtObjSize(obj));
     newSize = NewtObjCalcDataSize(n);
     addSize = newSize - oldSize;
+    
+    // a writable literal keeps its data in the object itself; when it
+    // changes size the data moves to a block of its own, as other objects
+    // have. It stays among the literals, which are never collected.
+    if (NewtObjIsLiteral(obj))
+    {
+        uint32_t	keep = NewtObjSize(obj) < n ? NewtObjSize(obj) : n;
+        
+        NewtCheckGC(pool, newSize);
+        data = NewtMemAlloc(pool, newSize);
+        if (data == NULL) return NULL;
+        
+        memset(data, 0, newSize);
+        memcpy(data, (uint8_t *)(obj + 1), keep);
+        *((uint8_t **)(obj + 1)) = data;
+        obj->header.flags &= ~ (uint32_t)kNewtObjLiteral;
+        obj->header.size = n;
+        pool->usesize += newSize;
+        
+        return obj;
+    }
     
     if (0 < addSize)
         NewtCheckGC(pool, addSize);
@@ -675,6 +698,51 @@ newtRef NewtPackLiteral(newtRefArg r)
     }
     
     return (newtRef)r;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** Makes a literal one a script may change, as Newton OS lets compiled
+ * code change its quoted arrays and frames and its strings (they stay shared:
+ * each run of the code sees the changes). Arrays, frames, strings and other
+ * binaries are made writable, with the objects in their slots; symbols and
+ * reals are left alone. An array or frame becomes a GC root, as what is
+ * stored in it later need not be literal.
+ *
+ * @param r			[in] the object (packed as a literal if it is not one)
+ *
+ * @return			the writable literal
+ */
+
+newtRef NewtMakeWritableLiteral(newtRefArg r)
+{
+    newtRefVar	lit;
+    newtObjRef	obj;
+    
+    if (! NewtRefIsPointer(r) || NewtRefIsSymbol(r) || NewtRefIsReal(r) || NewtRefIsFunction(r))
+        return r;
+    
+    lit = NewtPackLiteral(r);
+    obj = NewtRefToPointer(lit);
+    
+    if (obj == NULL || ! NewtObjIsLiteral(obj) || (obj->header.flags & kNewtObjWritable) != 0)
+        return lit;
+    
+    obj->header.flags |= kNewtObjWritable;
+    
+    if (NewtObjIsSlotted(obj))
+    {
+        newtRef *	slots = NewtObjToSlots(obj);
+        uint32_t	len = NewtObjSlotsLength(obj);
+        uint32_t	i;
+        
+        NewtGCAddWritableLiteral(obj);
+        
+        for (i = 0; i < len; i++)
+            slots[i] = NewtMakeWritableLiteral(slots[i]);
+    }
+    
+    return lit;
 }
 
 
@@ -2965,8 +3033,9 @@ uint32_t NewtDeeplyFrameLength(newtRefArg r)
         total += len;
         
         if (len == 0) break;
-        f = NcGetSlot(f, NSSYM0(_proto));
-        if (NewtRefIsNIL(f)) break;
+        // through a magic pointer; an undefined one ends the chain
+        f = NcResolveMagicPointer(NcGetSlot(f, NSSYM0(_proto)));
+        if (! NewtRefIsFrame(f)) break;
         
         total--;
     }

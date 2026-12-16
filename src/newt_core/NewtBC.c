@@ -336,7 +336,9 @@ void NBCGenPUSH(newtRefArg r)
             
         case kNewtPointer:
         default:
-            NBCGenCodeL(kNBCPush, r);
+            // a quoted array or frame, or a string, is a literal the
+            // script may change, as on Newton OS (NewtMakeWritableLiteral).
+            NBCGenCodeL(kNBCPush, NewtMakeWritableLiteral(r));
             break;
     }
 }
@@ -2172,7 +2174,9 @@ void NBCGenMakeFrame(nps_syntax_node_t * stree, nps_node_t r)
     map = NBCGenMakeFrameSlots(stree, r);
     n = NewtMapLength(map);
     
-    NBCGenPUSH(map);
+    // the map stays read-only (not NBCGenPUSH, which makes a
+    // writable literal): frames that gain slots get maps of their own.
+    NBCGenCodeL(kNBCPush, map);
     NBCGenCode(kNBCMakeFrame, n);
 }
 
@@ -2550,6 +2554,16 @@ void NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret)
             NBCGenBC_op(stree, node->op1);
             NBCGenBC_op(stree, node->op2);
             NBCGenCode(node->code, 1);
+            break;
+            
+        case kNPSClone:
+            // a string in the code is the code's own literal, shared by
+            // every run and changeable, as Newton OS compiles it; NEWT
+            // pushed a copy each time. Packages (--nos2) keep the copy.
+            if (! NEWT_MODE_NOS2 && ! NPSRefIsSyntaxNode(node->op1) && NewtRefIsString(node->op1))
+                NBCGenPUSH(node->op1);
+            else
+                handled = false;
             break;
             
         default:

@@ -61,6 +61,7 @@ newtObjRef	NewtObjResize(newtObjRef r, uint32_t n);
 void *		NewtObjData(newtObjRef obj);
 newtRef		NewtObjClone(newtRefArg r);
 newtRef		NewtPackLiteral(newtRefArg r);
+newtRef		NewtMakeWritableLiteral(newtRefArg r);
 
 bool		NewtRefIsLiteral(newtRefArg r);
 bool		NewtRefIsSweep(newtRefArg r, bool mark);
@@ -297,10 +298,12 @@ extern bool NVMHasVar(newtRefArg name);
 
 static inline bool
 NewtHasVar(newtRefArg name)         { return NVMHasVar(name); } ///< 変数の存在チェック
+// a literal is read-only unless it is a writable one (compiled code's
+// quoted objects and strings, NewtMakeWritableLiteral).
 static inline bool
-NewtObjIsReadonly(newtObjRef obj)   { return NewtObjIsLiteral(obj); } ///< オブジェクトデータがリードオンリーか？
+NewtObjIsReadonly(newtObjRef obj)   { return NewtObjIsLiteral(obj) && (obj->header.flags & kNewtObjWritable) == 0; } ///< オブジェクトデータがリードオンリーか？
 static inline bool
-NewtRefIsReadonly(newtRefArg r)     { return NewtRefIsLiteral(r); } ///< オブジェクトがリードオンリーか？
+NewtRefIsReadonly(newtRefArg r)     { return NewtRefIsPointer(r) ? NewtObjIsReadonly(NewtRefToPointer(r)) : NewtRefIsLiteral(r); } ///< オブジェクトがリードオンリーか？
 
 #ifdef __USE_OBSOLETE_STYLE__
 // old style
