@@ -791,6 +791,15 @@ newtRef NcResolveMagicPointer(newtRefArg r)
     table = NewtMPToTable(r);
     index = NewtMPToIndex(r);
     
+    if (table == 1)
+    {	// table 1 holds the system's own frames, as on Newton OS 2.x:
+        // 1 the global variables (GetGlobals()), 2 the global functions
+        // (every one, as GetGlobalFn finds them); the rest are unbound.
+        // Packages built for 2.x read global functions through @1:2.
+        if (index == 1) return GLOBALS;
+        if (index == 2) return GLOBAL_FNS;
+    }
+
     if (table != 0)
     {	// テーブル番号 0 以外は未サポート
         return r;
