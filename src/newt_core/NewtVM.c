@@ -1942,10 +1942,17 @@ void NVMCallNativeFunc(newtRefArg fn, newtRefArg rcvr, int16_t numArgs)
  * @return			なし
  */
 
+// The receiver a native method gets when a script calls it as a function
+// object (`call f with (...)`): set by is_invoke, consumed by NVMFuncCall.
+static newtRefVar	sInvokeRcvr = kNewtRefUnbind;
+
 void NVMFuncCall(newtRefArg fn, int16_t numArgs)
 {
     newtErr	err;
     int		type;
+    newtRefVar	invokeRcvr = sInvokeRcvr;
+
+    sInvokeRcvr = kNewtRefUnbind;
 
     // 1. 関数オブジェクトでなければ例外を発生
     // 2. 引数の数が一致さなければ WrongNumberOfArgs 例外を発生
@@ -1977,7 +1984,7 @@ void NVMFuncCall(newtRefArg fn, int16_t numArgs)
 
             case kNewtNativeFunc:
                 // rcvrあり(new style)
-                NVMCallNativeFunc(fn, kNewtRefUnbind, numArgs);
+                NVMCallNativeFunc(fn, invokeRcvr, numArgs);
                 break;
         }
 
@@ -2988,7 +2995,13 @@ void is_call(int16_t b)
 
 void is_invoke(int16_t b)
 {
-    NVMFuncCall(stk_pop(), b);
+    // As on Newton OS, a native method called as a function object runs on
+    // the caller's self: a method that fetches a native method once
+    // (f := GetRoot().CopyBits) and calls it (call f with (...)) has it act
+    // on its own self. Global function calls keep no receiver.
+    newtRefVar fn = stk_pop();
+    sInvokeRcvr = RCVR;
+    NVMFuncCall(fn, b);
 }
 
 
