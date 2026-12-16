@@ -1849,6 +1849,43 @@ static newtRef NBCPathChain(nps_syntax_node_t * stree, nps_syntax_node_t * node,
 }
 
 
+// reading a chain with a computed part (x.(s).b) also follows one path,
+// made when it runs ([pathExpr: s, 'b]), as Newton OS's compiler does: a
+// nil part way gives nil. Answers false (nothing made) for a chain of fewer
+// than two parts, or of symbols only (NBCPathChain's literal serves those).
+static bool NBCGenComputedPath(nps_syntax_node_t * stree, nps_syntax_node_t * node)
+{
+    nps_syntax_node_t * n = node;
+    nps_node_t parts[64];
+    int32_t count = 0;
+    bool computed = false;
+
+    while (n && count < 64)
+    {
+        parts[count++] = n->op2;
+        if (! NewtRefIsSymbol(n->op2)) computed = true;
+        nps_syntax_node_t * inner = NBCPathNode(stree, n->op1);
+        if (! inner) break;
+        n = inner;
+    }
+
+    if (count < 2 || ! computed || ! n)
+        return false;
+
+    NBCGenBC_op(stree, n->op1);
+    for (int32_t i = count - 1; 0 <= i; i--)
+    {
+        if (NewtRefIsSymbol(parts[i]))
+            NBCGenPUSH(parts[i]);
+        else
+            NBCGenBC_op(stree, parts[i]);
+    }
+    NBCGenPUSH(NSSYM0(pathExpr));
+    NBCGenCode(kNBCMakeArray, count);
+    return true;
+}
+
+
 /*------------------------------------------------------------------------*/
 /** 代入式のバイトコードを生成する
  *
@@ -2616,6 +2653,11 @@ void NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret)
             
         case kNPSGetPath:
         {
+            if (NBCGenComputedPath(stree, node))
+            {
+                NBCGenCode(node->code, 1);
+                break;
+            }
             nps_node_t base;
             newtRefVar path = NBCPathChain(stree, node, &base);
             NBCGenBC_op(stree, base);

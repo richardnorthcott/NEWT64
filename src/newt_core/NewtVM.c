@@ -3329,7 +3329,22 @@ void is_get_path(int16_t b)
                 r = kNewtRefNIL;
                 break;
             }
-            r = NcGetPath(r, NewtGetArraySlot(a2, i));
+            {
+                // a part that is a path expression itself (x.(p).b with
+                // p a path) is followed too; any other part that is not a
+                // symbol or an integer (a string) is -48409, as on Newton OS
+                newtRefVar	part = NewtGetArraySlot(a2, i);
+
+                if (! NewtRefIsSymbol(part) && ! NewtRefIsInteger(part)
+                    && ! (NewtRefIsArray(part) && NcClassOf(part) == NSSYM0(pathExpr)))
+                {
+                    NewtThrow(kNErrNotAPathExpr, part);
+                    r = kNewtRefNIL;
+                    break;
+                }
+
+                r = NcGetPath(r, part);
+            }
             if (r == kNewtRefUnbind)
                 r = kNewtRefNIL;
         }
