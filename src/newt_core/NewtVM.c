@@ -1126,6 +1126,15 @@ newtRef iter_new(newtRefArg r, newtRefArg deeply)
 {
     newtRefVar	iter;
 
+    // only a frame or an array (-48412 for anything else, a string too,
+    // as on Newton OS)
+    {
+        newtRefVar	o = NcResolveMagicPointer(r);
+
+        if (! NewtRefIsFrame(o) && ! NewtRefIsArray(o))
+            return NewtThrow(kNErrNotAFrameOrArray, r);
+    }
+
     iter = NewtMakeArray(NSSYM0(forEachState), kIterALength);
 
     NewtSetArraySlot(iter, kIterObj, r);
@@ -1138,7 +1147,23 @@ newtRef iter_new(newtRefArg r, newtRefArg deeply)
     NewtSetArraySlot(iter, kIterPos, NSINT(-1));
     NewtSetArraySlot(iter, kIterMax, NcLength(r));
 
-    if (NewtRefIsFrame(r))
+    if (NewtRefIsFrame(r) && NewtRefIsNIL(deeply))
+    {
+        // the slot names as they are now. As on Newton OS, a slot added
+        // or removed during the loop does not change the names it gives: a
+        // name past the first ones is nil.
+        uint32_t	n = NewtFrameLength(r);
+        newtRefVar	keys = NewtMakeArray(kNewtRefUnbind, n);
+
+        for (uint32_t i = 0; i < n; i++)
+        {
+            uint32_t	base = 0;
+            NewtSetArraySlot(keys, i, NewtGetMapIndex(NewtFrameMap(r), i, &base));
+        }
+
+        NewtSetArraySlot(iter, kIterMap, keys);
+    }
+    else if (NewtRefIsFrame(r))
         NewtSetArraySlot(iter, kIterMap, NewtFrameMap(r));
     else
         NewtSetArraySlot(iter, kIterMap, kNewtRefNIL);
@@ -1175,7 +1200,19 @@ void iter_next(newtRefArg iter)
 
     if (NewtRefIsNIL(deeply) || NewtRefIsNIL(map))
     {
-        pos++;
+        // as on Newton OS, the length is read again at each step. When
+        // the object has shrunk, the same position comes again (now holding
+        // the next element); when it has grown, the loop goes on to the new
+        // elements.
+        int32_t	now = (int32_t)NewtRefToInteger(NcLength(obj));
+
+        if (0 <= pos && now < len)
+            len = now;
+        else
+        {
+            if (len < now) len = now;
+            pos++;
+        }
 
         if (pos < len)
         {
@@ -1186,14 +1223,12 @@ void iter_next(newtRefArg iter)
             }
             else
             {
-                // The slot's name through the whole map chain; a frame that
-                // gained slots has a map whose own array holds only the new ones.
-                uint32_t	base = 0;
-
-                index = NewtGetMapIndex(map, pos, &base);
+                index = pos < (int32_t)NewtArrayLength(map) ? NewtGetArraySlot(map, pos) : kNewtRefNIL;
                 value = NewtGetFrameSlot(obj, pos);
             }
         }
+
+        NewtSetArraySlot(iter, kIterMax, NewtMakeInteger(len));
     }
     else
     {
