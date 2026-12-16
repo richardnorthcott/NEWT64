@@ -693,6 +693,11 @@ newtRef NcARef(newtRefArg r, newtRefArg p)
     if (! NewtRefIsInteger(p))
         return NewtThrow(kNErrNotAnInteger, p);
     
+    // an index into nil or another non-object fails with -48200 (nil[0]
+    // read as nil)
+    if (! NewtRefIsPointer(r) && ! NewtRefIsMagicPointer(r))
+        return NewtThrow(kNErrObjectPointerOfNonPtr, r);
+    
     // An array index out of range is an error, as on Newton OS; it read
     // as an unbound value that leaked into scripts.
     if (NewtRefIsArray(r) && (NewtRefToInteger(p) < 0 || NewtArrayLength(r) <= NewtRefToInteger(p)))
@@ -729,6 +734,10 @@ newtRef NcSetARef(newtRefArg r, newtRefArg p, newtRefArg v)
 {
     if (! NewtRefIsInteger(p))
         return NewtThrow(kNErrNotAnInteger, p);
+
+    // a read-only array (a package literal, say) is not changed (-48214).
+    if (NewtRefIsArray(r) && NewtRefIsReadonly(r))
+        return NewtThrow(kNErrObjectReadOnly, r);
     
     return NewtSetARef(r, (uint32_t)NewtRefToInteger(p), v);
 }

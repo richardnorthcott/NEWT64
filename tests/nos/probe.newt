@@ -254,6 +254,13 @@ local cases := [
  "Max(num, str)", func() Max(1, "a"),
  "Min(nil, nil)", func() Min(nil, nil),
  "StrReverse in place", func() begin local s := Clone("abc"); StrReverse(s); s end,
+ "path nil step", func() begin local x := {a: nil}; x.a.b.c end,
+ "path chain", func() begin local x := {b: {c: {d: 5}}}; x.b.c.d end,
+ "path chain set", func() begin local x := {b: {c: {d: 5}}}; x.b.c.d := 7; x.b.c.d end,
+ "path into int", func() begin local x := {i: 3}; x.i.c.d end,
+ "path exists nil", func() begin local x := {a: nil}; x.a.q.r exists end,
+ "nil index", func() begin local n := nil; n[0] end,
+ "plain send", func() begin local o := {m: func() 42, t: func() :m()}; o:t() end,
 ];
 for i := 0 to Length(cases) - 1 by 2 do begin
   local v;

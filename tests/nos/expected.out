@@ -232,4 +232,11 @@ LSearch(fn one) => nil
 Max(num, str) => EXC evt.ex.fr -48210
 Min(nil, nil) => EXC evt.ex.fr -48210
 StrReverse in place => "cba"
+path nil step => nil
+path chain => 5
+path chain set => 7
+path into int => EXC evt.ex.fr;type.ref.frame 
+path exists nil => nil
+nil index => EXC evt.ex.fr;type.ref.frame 
+plain send => 42
 PROBE-DONE

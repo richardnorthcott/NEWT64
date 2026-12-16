@@ -1794,6 +1794,62 @@ void NBCGenStringer(nps_syntax_node_t * stree, nps_node_t op1, nps_node_t op2,
 
 
 /*------------------------------------------------------------------------*/
+// The kNPSGetPath node an operand is (inside an lvalue wrapper), or NULL.
+static nps_syntax_node_t * NBCPathNode(nps_syntax_node_t * stree, nps_node_t r)
+{
+    if (! NPSRefIsSyntaxNode(r)) return NULL;
+    nps_syntax_node_t * n = &stree[NPSRefToSyntaxNode(r)];
+    if (n->code == kNPSLvalue)
+    {
+        if (! NPSRefIsSyntaxNode(n->op1)) return NULL;
+        n = &stree[NPSRefToSyntaxNode(n->op1)];
+    }
+    return n->code == kNPSGetPath ? n : NULL;
+}
+
+
+/*------------------------------------------------------------------------*/
+/** A chain of .symbol accesses (x.a.b.c) is one path: its base and a path
+ * expression [pathExpr: a, b, c], as Newton OS's compiler makes it. Reading the
+ * path then gives nil where a slot along it is nil (x.a.b with x.a nil),
+ * where separate accesses fail. A single access keeps its symbol.
+ *
+ * @param stree		[in] syntax tree
+ * @param node		[in] a kNPSGetPath node
+ * @param baseP		[out] the base expression
+ *
+ * @return			the path (a symbol, a path expression, or node->op2)
+ */
+
+static newtRef NBCPathChain(nps_syntax_node_t * stree, nps_syntax_node_t * node, nps_node_t * baseP)
+{
+    nps_syntax_node_t * n = node;
+    int32_t count = 0;
+
+    *baseP = node->op1;
+
+    while (n && NewtRefIsSymbol(n->op2))
+    {
+        count++;
+        n = NBCPathNode(stree, n->op1);
+    }
+
+    if (count < 2)
+        return node->op2;
+
+    newtRefVar path = NewtMakeArray(NSSYM0(pathExpr), count);
+    n = node;
+    for (int32_t i = count - 1; 0 <= i; i--)
+    {
+        NewtSetArraySlot(path, i, n->op2);
+        if (0 < i) n = NBCPathNode(stree, n->op1);
+    }
+    *baseP = n->op1;
+    return path;
+}
+
+
+/*------------------------------------------------------------------------*/
 /** 代入式のバイトコードを生成する
  *
  * @param stree		[in] 構文木
@@ -1849,12 +1905,16 @@ void NBCGenAssign(nps_syntax_node_t * stree,
         switch (node->code)
         {
             case kNPSGetPath:
-                NBCGenBC_op(stree, node->op1);
-                NBCGenBC_op(stree, node->op2);
+            {
+                nps_node_t base;
+                newtRefVar path = NBCPathChain(stree, node, &base);
+                NBCGenBC_op(stree, base);
+                NBCGenBC_op(stree, path);
                 NBCGenBC_op(stree, expr);
                 NBCGenCode(kNBCSetPath, 1);
                 NVCGenNoResult(ret);
                 break;
+            }
                 
             case kNPSAref:
                 NBCGenBC_op(stree, node->op1);
@@ -1909,10 +1969,14 @@ void NBCGenExists(nps_syntax_node_t * stree, nps_node_t r)
         switch (node->code)
         {
             case kNPSGetPath:
-                NBCGenBC_op(stree, node->op1);
-                NBCGenBC_op(stree, node->op2);
+            {
+                nps_node_t base;
+                newtRefVar path = NBCPathChain(stree, node, &base);
+                NBCGenBC_op(stree, base);
+                NBCGenBC_op(stree, path);
                 NBCGenFreq(kNBCHasPath);
                 break;
+            }
                 
             default:
                 NBError(kNErrSyntaxError);
@@ -2551,10 +2615,14 @@ void NBCGenBC_sub(nps_syntax_node_t * stree, uint32_t n, bool ret)
             break;
             
         case kNPSGetPath:
-            NBCGenBC_op(stree, node->op1);
-            NBCGenBC_op(stree, node->op2);
+        {
+            nps_node_t base;
+            newtRefVar path = NBCPathChain(stree, node, &base);
+            NBCGenBC_op(stree, base);
+            NBCGenBC_op(stree, path);
             NBCGenCode(node->code, 1);
             break;
+        }
             
         case kNPSClone:
             // a string in the code is the code's own literal, shared by

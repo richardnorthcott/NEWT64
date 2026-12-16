@@ -3260,6 +3260,32 @@ void is_get_path(int16_t b)
         NewtThrow(kNErrObjectPointerOfNonPtr, a1);
     else if (b != 0 && NewtRefIsBinary(a1))
         NewtThrow(kNErrNotAFrame, a1);
+    else if (NewtRefIsNotNIL(a1) && NcClassOf(a2) == NSSYM0(pathExpr))
+    {
+        // a path expression (x.a.b compiles to one) is followed a step at a
+        // time: a nil or missing slot on the way ends it with nil, and a step
+        // into an integer (-48200) or a binary (-48400) fails.
+        uint32_t n = NewtArrayLength(a2);
+        r = a1;
+        for (uint32_t i = 0; i < n && NewtRefIsNotNIL(r); i++)
+        {
+            if (0 < i && ! NewtRefIsPointer(r) && ! NewtRefIsMagicPointer(r))
+            {
+                NewtThrow(kNErrObjectPointerOfNonPtr, r);
+                r = kNewtRefNIL;
+                break;
+            }
+            if (0 < i && NewtRefIsBinary(r))
+            {
+                NewtThrow(kNErrNotAFrame, r);
+                r = kNewtRefNIL;
+                break;
+            }
+            r = NcGetPath(r, NewtGetArraySlot(a2, i));
+            if (r == kNewtRefUnbind)
+                r = kNewtRefNIL;
+        }
+    }
     else if (NewtRefIsNotNIL(a1))
     {
         r = NcGetPath(a1, a2);
