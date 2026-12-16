@@ -2265,7 +2265,7 @@ yyreduce:
 
   case 127:
 #line 456 "src/parser/newt.y"
-    { (yyval.node) = NPSGenSend(kNewtRefUnbind, (yyvsp[(1) - (5)].op), (yyvsp[(2) - (5)].obj), (yyvsp[(4) - (5)].node)); ;}
+    { (yyval.node) = NPSGenSend(kNewtRefUnbind, ':', (yyvsp[(2) - (5)].obj), (yyvsp[(4) - (5)].node)); ;}
     break;
 
   case 128:

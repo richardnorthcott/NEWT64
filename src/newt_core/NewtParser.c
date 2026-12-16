@@ -139,9 +139,14 @@ int nps_yyinput(FILE * yyin, char * buff, int max_size)
  * @return			なし
  */
 
+// the first error a lexer or parser reports with its own code (an invalid
+// hex character in a unicode string escape, for one); kNErrSyntaxError otherwise
+static int32_t sNPSFirstError = 0;
+
 void NPSInit(newtPool pool)
 {
     nps_yyinit();
+    sNPSFirstError = 0;
     
     nps_env.numwarns = 0;
     nps_env.numerrs = 0;
@@ -175,7 +180,7 @@ newtErr NPSParse(const char * path, nps_syntax_node_t ** streeP, uint32_t * size
     nps_env.first_time = is_file;
     
     if (yyparse() != 0 || 0 < nps_env.numerrs)
-        err = kNErrSyntaxError;
+        err = sNPSFirstError ? sNPSFirstError : kNErrSyntaxError;
     
     nps_yycleanup();
     
@@ -1044,5 +1049,6 @@ void NPSErrorStr(char c, char * s)
 
 void NPSError(int32_t err)
 {
+    if (sNPSFirstError == 0 && err != kNErrSyntaxError) sNPSFirstError = err;
     yyerror("E:Syntax error");
 }

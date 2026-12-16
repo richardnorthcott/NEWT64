@@ -453,7 +453,7 @@ actual_argument_list
 
 message_send
 		: ':' kSYMBOL '(' actual_argument_list ')'
-                                    { $$ = NPSGenSend(kNewtRefUnbind, $1, $2, $4); }
+                                    { $$ = NPSGenSend(kNewtRefUnbind, ':', $2, $4); }
 		| kSNDOP kSYMBOL '(' actual_argument_list ')'
                                     { $$ = NPSGenSend(kNewtRefUnbind, $1, $2, $4); }
 

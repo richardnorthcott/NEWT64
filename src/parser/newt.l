@@ -20,6 +20,7 @@
 
 /* ヘッダファイル */
 #include <string.h>
+#include <ctype.h>
 
 #include "NewtErrs.h"
 #include "NewtObj.h"
@@ -413,6 +414,14 @@ char * lex_escapestr(char *s)
 
             if (!src[1] || !src[2] || !src[3])
                 break;
+
+            // inside \u ... \u only groups of four hex digits may come
+            if (!isxdigit((unsigned char)src[0]) || !isxdigit((unsigned char)src[1])
+                || !isxdigit((unsigned char)src[2]) || !isxdigit((unsigned char)src[3]))
+            {
+                NPSError(kNErrInvalidHexCharacter);
+                break;
+            }
 
             c = lex_htoi(src, 4);
             src += 4;
