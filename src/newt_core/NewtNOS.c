@@ -702,8 +702,16 @@ static uint32_t NOSMapWords(uint32_t c, uint32_t previous)
     return wordChar ? c : NOSUpper(c);
 }
 
-static newtRef NsUpcase(newtRefArg rcvr, newtRefArg r) { return NOSMapInPlace(r, NOSMapUpper); }
-static newtRef NsDowncase(newtRefArg rcvr, newtRefArg r) { return NOSMapInPlace(r, NOSMapLower); }
+// A character is answered in the other case, as Newton OS 2.1 does:
+// Upcase($a) is $A.
+static newtRef NsUpcase(newtRefArg rcvr, newtRefArg r) {
+    if (NewtRefIsCharacter(r)) return NewtMakeCharacter((newtUniChar)NOSUpper(NewtRefToCharacter(r)));
+    return NOSMapInPlace(r, NOSMapUpper);
+}
+static newtRef NsDowncase(newtRefArg rcvr, newtRefArg r) {
+    if (NewtRefIsCharacter(r)) return NewtMakeCharacter((newtUniChar)NOSLower(NewtRefToCharacter(r)));
+    return NOSMapInPlace(r, NOSMapLower);
+}
 static newtRef NsCapitalize(newtRefArg rcvr, newtRefArg r) { return NOSMapInPlace(r, NOSMapFirst); }
 static newtRef NsCapitalizeWords(newtRefArg rcvr, newtRefArg r) { return NOSMapInPlace(r, NOSMapWords); }
 
